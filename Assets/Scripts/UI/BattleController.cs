@@ -65,7 +65,7 @@ namespace Breach.UI
             gameObject.AddComponent<EffectPicker>().Initialize(this);
             results = gameObject.AddComponent<ResultLines>(); results.Initialize(this);
             hidden = gameObject.AddComponent<HiddenCards>(); hidden.Initialize(this);
-            gameObject.AddComponent<HudFx>().Initialize(this);
+            gameObject.AddComponent<HudFx>().Initialize(this); gameObject.AddComponent<BgmPlayer>().Initialize(this);
             title.SetActive(true); game.SetActive(false); result.SetActive(false); logPanel.SetActive(false); sequences.ShowTitle();
         }
         void Update()
