@@ -10,6 +10,8 @@ namespace Breach.UI
     {
         public float TimeValue=5; public bool GlitchOnly;
         public const float ContactTime=.6f, CoverStart=.75f, CoverEnd=2.05f;
+        // 14주차(12-04 타이틀 5차 E): 신호가 맞닿는 점을 (648, 345)에서 조준경 가운데(1920 의 960, 430 = 1280 의 640, 286.7)로 올림
+        public static readonly Vector2 Contact=new Vector2(640,286.67f);
         const int Bands=24; const float BandHeight=720f/Bands;
         Vector2 shift;
         static Color Hex(uint rgb,float a=1) => new Color(((rgb>>16)&255)/255f,((rgb>>8)&255)/255f,(rgb&255)/255f,a);
@@ -83,7 +85,7 @@ namespace Breach.UI
             }
             float d=t-ContactTime,core=Clamp(1-d/.5f);
             if(core>0){float off=6+18*g;
-                Box(vh,648-420-off,343,840,4,Hex(0x57dcf4,.8f*core));Box(vh,648-420+off,347,840,4,Hex(0xff526b,.8f*core));Box(vh,648-300,344,600,3,new Color(1,1,1,core));}
+                Box(vh,Contact.x-420-off,Contact.y-2,840,4,Hex(0x57dcf4,.8f*core));Box(vh,Contact.x-420+off,Contact.y+2,840,4,Hex(0xff526b,.8f*core));Box(vh,Contact.x-300,Contact.y-1,600,3,new Color(1,1,1,core));}
             for(int k=0;k<Round(4*g);k++)Box(vh,0,Rnd(tick,k,9)*720,1280,3+Rnd(tick,k,10)*10,new Color(0,0,0,.85f));
         }
         protected override void OnPopulateMesh(VertexHelper vh)
@@ -137,13 +139,13 @@ namespace Breach.UI
             Line(vh,new Vector2(SeamX(-10)+LineOffset,-10),new Vector2(SeamX(730)+LineOffset,730),3,new Color(red.r,red.g,red.b,seam));
             // Inbound signals accelerate from both edges and vanish at contact.
             if(t<ContactTime){
-                float acc=Mathf.Pow(Clamp(t/ContactTime),3),cx=-50+698*acc,rx=1330-682*acc;
-                Line(vh,new Vector2(cx-170,345),new Vector2(cx,345),14,Hex(0x91efff,.25f));Line(vh,new Vector2(cx-170,345),new Vector2(cx,345),4,Hex(0x91efff));
-                Line(vh,new Vector2(rx+170,345),new Vector2(rx,345),14,Hex(0xff8295,.25f));Line(vh,new Vector2(rx+170,345),new Vector2(rx,345),4,Hex(0xff8295));
+                float acc=Mathf.Pow(Clamp(t/ContactTime),3),cx=Mathf.Lerp(-50,Contact.x,acc),rx=Mathf.Lerp(1330,Contact.x,acc),cy=Contact.y;
+                Line(vh,new Vector2(cx-170,cy),new Vector2(cx,cy),14,Hex(0x91efff,.25f));Line(vh,new Vector2(cx-170,cy),new Vector2(cx,cy),4,Hex(0x91efff));
+                Line(vh,new Vector2(rx+170,cy),new Vector2(rx,cy),14,Hex(0xff8295,.25f));Line(vh,new Vector2(rx+170,cy),new Vector2(rx,cy),4,Hex(0xff8295));
             }
             // Contact flare and ring, 0.42 s.
             float dt=t-ContactTime;
-            if(dt>=0&&dt<.42f){float k=Clamp(dt/.42f),burst=(1-k)*(1-k);var center=new Vector2(648,345);
+            if(dt>=0&&dt<.42f){float k=Clamp(dt/.42f),burst=(1-k)*(1-k);var center=Contact;
                 Flare(vh,center,430,22,burst);Flare(vh,center,26,100,burst);Ellipse(vh,center,22+180*Ease(k),22+130*Ease(k),2,Hex(0xffb4c0,burst));}
         }
     }

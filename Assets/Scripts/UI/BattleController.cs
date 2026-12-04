@@ -63,6 +63,9 @@ namespace Breach.UI
             deck = gameObject.AddComponent<DeckView>(); deck.Initialize(this); pause = gameObject.AddComponent<PauseMenu>(); pause.Initialize(this);
             // week 13 (11_fxpick.js pTiles): bottom-right activation effect picker; it also moves statusLabel below its tiles
             gameObject.AddComponent<EffectPicker>().Initialize(this);
+            results = gameObject.AddComponent<ResultLines>(); results.Initialize(this);
+            hidden = gameObject.AddComponent<HiddenCards>(); hidden.Initialize(this);
+            gameObject.AddComponent<HudFx>().Initialize(this);
             title.SetActive(true); game.SetActive(false); result.SetActive(false); logPanel.SetActive(false); sequences.ShowTitle();
         }
         void Update()
@@ -355,14 +358,15 @@ namespace Breach.UI
                 busy = false; RefreshTargets(); yield break;
             }
             yield return feedback.Play(card, owner, enemyOrigin, enemySize, null, target);
-            string enemyEntry = "상대 · " + Cards.Names[(int)card] + (Cards.Enhanced(card) ? " (발동 때 적용)" : "");
+            // 14주차 숨김 E: 상대 강화 카드는 기록·상태 글에도 이름과 채널을 쓰지 않는다(동시 발동 때 "상대 · 이름 공개")
+            string enemyEntry = Cards.Enhanced(card) ? "상대 · 암호화된 카드" : "상대 · " + Cards.Names[(int)card];
             if (enemyAttack)
             {
                 // Attack-turn actions become public at end of action anyway (spec 7-2), so each one is shown
                 // as it is taken. Security cards show only that one was set (spec 6.3).
                 Note(enemyEntry); CapturePublic(); Render();
                 bool onBoard = !Cards.Enhanced(card) && card != Card.Buffer;
-                statusLabel.text = Cards.Enhanced(card) ? "상대 · " + Cards.Names[(int)card] + (card == Card.Overflow ? "" : " → CH " + (target + 1)) + " · 발동 때 적용" : card == Card.Inject ? "상대 · 코드 주입 → CH " + (target + 1) : card == Card.Reroute ? "상대 · 라우팅 변경 · " + (Battle.Slot(target) / 2 + 1) + "단 · " + (State.Rungs[Battle.Slot(target) / 2] >= 0 ? RiderName(State.RungRiders[Battle.Slot(target) / 2]) : "제거") : "상대 · 버퍼 적재";
+                statusLabel.text = Cards.Enhanced(card) ? "상대 · ■■■■ → CH ■ · 발동 때 복호화" : card == Card.Inject ? "상대 · 코드 주입 → CH " + (target + 1) : card == Card.Reroute ? "상대 · 라우팅 변경 · " + (Battle.Slot(target) / 2 + 1) + "단 · " + (State.Rungs[Battle.Slot(target) / 2] >= 0 ? RiderName(State.RungRiders[Battle.Slot(target) / 2]) : "제거") : "상대 · 버퍼 적재";
                 if (onBoard) yield return feedback.Applied(card, owner, target, card != Card.Reroute || State.Rungs[Battle.Slot(target) / 2] >= 0);
             }
             else if (owner == 1)
@@ -417,9 +421,14 @@ namespace Breach.UI
                 if (s.Card != Card.Overflow && (s.Owner != 0 || s.Card == Card.Firewall)) yield return feedback.Applied(s.Card, s.Owner, s.Target, true); // 내 강화 카드는 낼 때 이미 보여 줌(방화벽만 여기서)
             }
             RefreshBoard(); yield return DrawFeedback(mineBefore, enemyBefore);
+            // 14주차 결과 C: 첫 착탄 때 오른쪽 상태 글 자리에 "해결 결과" 두 줄. 착탄에서 다음 배너까지 약 3초(전에는 1.6초)
+            var lines = ResultLines.Lines(State, report); Action landed = () => results.Show(lines);
+            presentation.Landed += landed;
             yield return Flight(report);
+            presentation.Landed -= landed; if (!results.Open) results.Show(lines, 0);
             foreach (string e in report.Events) if (!e.EndsWith(" 공개", StringComparison.Ordinal)) Note(e);
-            Render(); yield return Wait(.5f);
+            Render(); yield return Wait(Mathf.Max(.5f, ResultHold - .55f - Mathf.Max(0, results.Age)));
+            results.Close();
             if (State.Winner != -1)
             {
                 resultLabel.text = State.Winner == 0 ? "침투 성공 / ACCESS GRANTED" : State.Winner == 1 ? "서버 소실 / CONNECTION LOST" : "동시 전멸 / DRAW";
@@ -454,7 +463,7 @@ namespace Breach.UI
         void StopAllEffects()
         {
             pendingFx = 0; drawing = 0; if (feedback && feedback.socket) feedback.socket.ResetAll();
-            if (sequences) sequences.Cancel();
+            if (sequences) sequences.Cancel(); if (results) results.Close(); if (hidden) hidden.Clear();
             if (presentation) presentation.Cancel();
             if (bridge) { Destroy(bridge.gameObject); bridge = null; }
             if (hold) hold.HideNow(); if (zoom) zoom.CloseNow(); if (handFx) handFx.ResetAll();
@@ -462,10 +471,19 @@ namespace Breach.UI
             var crt = FindFirstObjectByType<CrtOverlay>(); if (crt) crt.SetBurst(0);
         }
         void OnDisable() { StopAllCoroutines(); handTween = null; StopAllEffects(); }
-        IEnumerator Reveal(Secret secret) { var view = Instantiate(cardPrefabs[(int)secret.Card], fx); view.controller = null; view.gameObject.SetActive(true); var rt = (RectTransform)view.transform; Rect dock = CardTransferFx.DockRect; rt.anchoredPosition = new Vector2(dock.x, -dock.y); rt.localScale = Vector3.one * (dock.height / 201.6f); yield return Wait(.45f); Destroy(view.gameObject); }
+        HiddenCards hidden;
+        // 상대 강화 카드: 표식 자리에서 소켓으로 돌아와 복호화(1.3초). 내 카드는 지금처럼 .45초 앞면
+        IEnumerator Reveal(Secret secret)
+        {
+            if (secret.Owner == 1 && hidden) { var from = hidden.Take(); yield return HiddenCards.Decrypt(fx, feedback.cardImages[(int)secret.Card], Cards.Names[(int)secret.Card], from, font, () => Time.deltaTime * Mathf.Max(.1f, PlaybackSpeed)); yield break; }
+            yield return RevealFace(secret);
+        }
+        IEnumerator RevealFace(Secret secret) { var view = Instantiate(cardPrefabs[(int)secret.Card], fx); view.controller = null; view.gameObject.SetActive(true); var rt = (RectTransform)view.transform; Rect dock = CardTransferFx.DockRect; rt.anchoredPosition = new Vector2(dock.x, -dock.y); rt.localScale = Vector3.one * (dock.height / 201.6f); yield return Wait(.45f); Destroy(view.gameObject); }
         public static List<Vector2> Points(Packet p) { var points = new List<Vector2>(); foreach (var c in p.Cells) points.Add(new Vector2(LaneX[c.Lane], c.Row < 0 ? 201 : c.Row > 2 ? 777 : RowY[c.Row])); return points; }
         static Vector2 Along(IList<Vector2> points, float t) { float total = 0; for (int i = 1; i < points.Count; i++) total += Vector2.Distance(points[i - 1], points[i]); float d = t * total; for (int i = 1; i < points.Count; i++) { float length = Vector2.Distance(points[i - 1], points[i]); if (d <= length) return Vector2.Lerp(points[i - 1], points[i], length == 0 ? 0 : d / length); d -= length; } return points[points.Count - 1]; }
         IEnumerator Flight(Resolution report) { yield return presentation.Play(report); }
+        // 결과 C: 첫 착탄에서 다음 턴 배너 글자가 뜰 때(VHS 전환 .55초 지점)까지
+        public const float ResultHold = 3.0f; ResultLines results;
 
     }
 }

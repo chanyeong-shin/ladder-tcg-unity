@@ -77,6 +77,11 @@ namespace Breach.UI {
    if (a <= 0 || r <= 0) return; a = Mathf.Clamp01(a);
    RadialFan(c, r, r, new[] { 0f, .35f, 1f }, new[] { WithA(Color.Lerp(col, Color.white, .55f), a), WithA(col, a * .45f), WithA(col, 0) }, segments);
   }
+  // 14주차: 00_kit.js glow() — createRadialGradient 0: col a / 1: col 0 (흰 가운데 없음. 위 Glow 보다 어둡고 색이 그대로)
+  public void GlowFlat(Vector2 c, float r, Color col, float a, int segments = 40) {
+   if (a <= 0 || r <= 0) return; a = Mathf.Clamp01(a);
+   RadialFan(c, r, r, new[] { 0f, 1f }, new[] { WithA(col, a), WithA(col, 0) }, segments);
+  }
   // 02_shot.js flare(): 가로 3.4s x 세로 s 로 늘린 반지름 28 빛(0: mix(col, 흰색, .5) .7a / .4: col .32a / 1: 0) + 가로 160s x 1.5 선(mix(col, 흰색, .6) .55a)
   public void Flare(Vector2 c, Color col, float s, float a) {
    if (a <= 0 || s <= 0) return; a = Mathf.Clamp01(a);

@@ -54,13 +54,18 @@ namespace Breach.UI {
    bool dot=card==Card.Inject||card==Card.Reroute;int route=Mathf.FloorToInt(Hash(plays+11)*3)%3;plays++;if(dot)LastRoute=route;
    // user 11-22: "봇이 내는 카드 보고 싶음 ... 그냥 다 공개 하자" — the bot's cards show their face when placed
    Sprite sprite=cardImages[(int)card]; // v1.1: every placed card shows its face
+   // 12-04: the opponent's enhanced card flies as its back - the noise cells are see-through (.25~.65), so a face under them leaks the card
+   if(owner==1&&Cards.Enhanced(card)&&backImage)sprite=backImage;
    var root=Root("카드 사용 - 안착 분해 전송");Rect dock=DockRect;
    var chip=Picture("사용 카드",root,sprite,new Rect(origin,originSize));var rect=chip.rectTransform;
+   // 14주차 숨김 E: 상대 강화 카드는 붉은 노이즈를 덮은 채 들어오고, 스캔 때는 아직 안 지나간 아랫부분만 덮인다(HiddenCards)
+   bool secret=owner==1&&Cards.Enhanced(card);var veil=secret?FxPainter.Create("암호화 노이즈",root):null;var encText=secret?HiddenCards.CreateLabel(root,font):null;
+   void Veil(Rect r,float from){if(!veil)return;veil.Begin();HiddenCards.Noise(veil,r,0,Time.unscaledTime,from);veil.End();HiddenCards.PlaceLabel(encText,new Rect(r.x,r.y+r.height*from,r.width,r.height*(1-from)),0,1);}
    Phase="move";
-   for(float t=0;t<1;t+=Delta/.35f){Progress=t;float e=Ease(t);At(rect,Vector2.Lerp(origin,dock.position,e));rect.sizeDelta=Vector2.Lerp(originSize,dock.size,e);if(socket)socket.Move(token,t);yield return null;}
+   for(float t=0;t<1;t+=Delta/.35f){Progress=t;float e=Ease(t);At(rect,Vector2.Lerp(origin,dock.position,e));rect.sizeDelta=Vector2.Lerp(originSize,dock.size,e);Veil(new Rect(Vector2.Lerp(origin,dock.position,e),rect.sizeDelta),0);if(socket)socket.Move(token,t);yield return null;}
    At(rect,dock.position);rect.sizeDelta=dock.size;
    // item 4: the socket clamp turns white -> turn color and the gap fill turns from the circuit pattern to scanlines (SocketFx)
-   Phase="dock";for(float t=0;t<1;t+=Delta/.25f){Progress=t;if(socket)socket.Dock(token,t);yield return null;}if(socket)socket.Dock(token,1);
+   Phase="dock";for(float t=0;t<1;t+=Delta/.25f){Progress=t;Veil(dock,0);if(socket)socket.Dock(token,t);yield return null;}if(socket)socket.Dock(token,1);
 
    // Scan (HTML tab 4 "스캔 → 회로선"): a light bar sweeps the docked card in 0.8 s and the part it has passed
    // becomes 7 circuit lines with a jog and an end pad. The circuit stays faintly on screen (2026-11-22 request).
@@ -110,8 +115,9 @@ namespace Breach.UI {
    for(float t=0;t<1;t+=Delta/.8f){Progress=t;float y=dock.y+dock.height*t;chip.fillAmount=1-t;At(bar.rectTransform,new Vector2(dock.x-8,y-2));At(barGlow.rectTransform,new Vector2(dock.x-16,y-8));
     for(int i=0;i<seeds.Count;i++)seeds[i].pad.gameObject.SetActive(t>=seeds[i].at);Border(y);
     for(int i=0;i<traces.Count;i++){float since=(t-seeds[traces[i].seed].at)*.8f;Grow(i,since<=0?0:Ease(Mathf.Clamp01(since/.22f)));}
-    if(socket)socket.Scan(token,t);yield return null;}
-   if(socket)socket.Scan(token,1);
+    Veil(dock,t);if(socket)socket.Scan(token,t);yield return null;}
+   if(socket)socket.Scan(token,1);if(veil)Destroy(veil.gameObject);if(encText)Destroy(encText.gameObject);
+   if(secret){var hidden=GetComponent<HiddenCards>();if(hidden)hidden.Add();}
    // item 5: the scan is over: the card picture is gone, input and the socket open for the next card
    released?.Invoke();
    chip.gameObject.SetActive(false);bar.gameObject.SetActive(false);barGlow.gameObject.SetActive(false);

@@ -24,6 +24,13 @@ namespace Breach.UI {
 
   BattleController host; FxPainter under, over; RectTransform overRoot; TextMeshProUGUI deleteText;
   CardView lastCard; float t; bool drawn;
+  // 14주차 확정(12-04): 공격 카드를 들고 채널 위로 가져가면 도착 서버에 잠금(13_hud2.js A lockAt) + 고른 발동 효과의 겉테(31_fxlock2.js A).
+  //  지금까지의 서버 둘레 점 6개 + 빛(사각 대상 표시)을 바꾼다. 사용자 2차 체크 hud2 A "이거 좋은데 현제 이펙트 종류 고를수 있는거랑은 어케 통합할꺼야?",
+  //  3차 fxlock B "원래 연출이 사라지거나, 첫번째 선택인 선으로 그어서 이상해서" → 4차 A: 원래 괄호는 그대로, 바깥 고리 결만 효과별, 서버를 가로지르는 선 없음.
+  //  잠금은 .4초에 닫히고 "LOCK · CH 0n / PWR +1"이 깜빡임. 놓으면 고리가 54 → 110 px 로 퍼지며 .5초에 사라진다.
+  int lockLane = -1; float lockAge, lockClock, release = -1; Vector2 lockPoint, releasePoint; int lockRange;
+  TextMeshProUGUI lockLine1, lockLine2; readonly List<TextMeshProUGUI> termLines = new List<TextMeshProUGUI>(), digits = new List<TextMeshProUGUI>();
+  float LockK { get { return Mathf.Clamp01(lockAge / .4f); } }
 
   struct Target { public int i; public bool legal, remove, attack, wall; public Rect hole; public Vector2 center, a, b; }
   readonly List<Target> targets = new List<Target>();
@@ -40,6 +47,29 @@ namespace Breach.UI {
    deleteText = Ui.Text("DELETE", overRoot, 0, 0, 82, 24, "DELETE", c.font, 16, Color.Lerp(Red, White, .35f));
    deleteText.fontStyle = FontStyles.Bold; deleteText.alignment = TextAlignmentOptions.Center; deleteText.textWrappingMode = TextWrappingModes.NoWrap;
    deleteText.rectTransform.pivot = new Vector2(.5f, .5f); deleteText.gameObject.SetActive(false);
+   lockLine1 = LockText("잠금 글자 1", 15); lockLine2 = LockText("잠금 글자 2", 13);
+   for (int i = 0; i < 2; i++) termLines.Add(LockText("잠금 터미널 " + (i + 1), 13));
+   for (int i = 0; i < 18; i++) { var d = LockText("잠금 겉테 글자", 12); d.rectTransform.pivot = new Vector2(.5f, .5f); d.rectTransform.sizeDelta = new Vector2(20, 20); d.alignment = TextAlignmentOptions.Center; digits.Add(d); }
+  }
+  TextMeshProUGUI LockText(string name, float size) {
+   var t = Ui.Text(name, under.transform, 0, 0, 220, 20, "", host.titleFont ? host.titleFont : host.font, size, HudFx.Cy); t.alignment = TextAlignmentOptions.Left; t.textWrappingMode = TextWrappingModes.NoWrap; t.gameObject.SetActive(false); return t;
+  }
+  void LockTexts(bool on) { foreach (var x in new[] { lockLine1, lockLine2 }) if (x && x.gameObject.activeSelf != on) x.gameObject.SetActive(on); if (!on) { foreach (var x in termLines) if (x) x.gameObject.SetActive(false); foreach (var x in digits) if (x) x.gameObject.SetActive(false); } } // 종료 때 글자가 먼저 지워지면 OnDisable 이 여기 온다(12-04 녹화 시험에서 찾음)
+  static void Place(TextMeshProUGUI t, float x, float yCenter) { t.rectTransform.anchoredPosition = new Vector2(x, -(yCenter - 10)); }
+  // 잠금 한 장면: 괄호 + 겉테 + 글자
+  void DrawLock(Vector2 p, float k, int lane, float a) {
+   int kind = HudFx.RingKind(host.feedback ? host.feedback.EffectPick : EffectPicker.Choice); float tt = lockClock;
+   HudFx.EffectRing(under, kind, p, k, tt, digits);
+   HudFx.LockAt(under, p, k, HudFx.Cy, a, tt);
+   bool done = k >= 1; LockTexts(done); if (!done) return;
+   float blink = HudFx.LockBlink(k, tt);
+   lockLine1.text = "LOCK · CH " + (lane + 1).ToString("00"); lockLine1.color = HudFx.A(HudFx.Cy, a * blink); Place(lockLine1, p.x + 64, p.y - 52);
+   lockLine2.text = "PWR +1"; lockLine2.color = HudFx.A(HudFx.Cy, .7f * a); Place(lockLine2, p.x + 64, p.y - 34);
+   for (int i = 0; i < termLines.Count; i++) {
+    var line = termLines[i]; bool show = kind == 4; if (line.gameObject.activeSelf != show) line.gameObject.SetActive(show); if (!show) continue;
+    string full = i == 0 ? "> TGT CH " + (lane + 1).ToString("00") : "> RNG " + lockRange; float since = lockAge - .4f - i * .2f;
+    line.text = full.Substring(0, Mathf.FloorToInt(Mathf.Clamp01(since / .3f) * full.Length)); line.color = HudFx.A(HudFx.Cy, .8f * a); Place(line, p.x + 64, p.y + 40 + i * 18);
+   }
   }
 
   void LateUpdate() {
@@ -49,14 +79,31 @@ namespace Breach.UI {
    Card kind = on ? st.Hands[0][index] : Card.Buffer;
    // 11-28 사용자 "방화벽 카드도 들면 공격 카드 든것처럼 연출있으면 좋겠음": 방화벽도 채널 기둥 구멍·회로선, 올리면 차단선과 양쪽 서버 문 자리
    bool wall = kind == Card.Firewall, attack = kind == Card.Inject || kind == Card.ZeroDay, rung = kind == Card.Reroute;
-   if (!on || !(attack || rung || wall)) { Hide(); lastCard = null; return; }
-   if (card != lastCard) { lastCard = card; t = 0; } else t += Time.unscaledDeltaTime;
+   lockClock += Time.unscaledDeltaTime;
+   if (!on || !(attack || rung || wall)) {
+    // 놓은 순간 잠금이 닫혀 있었으면 고리가 퍼지며 사라짐(.5초)
+    if (lockLane >= 0 && LockK > .5f && !on) { release = 0; releasePoint = lockPoint; }
+    lockLane = -1; lastCard = null;
+    if (release >= 0) { Hide(true); DrawRelease(); return; }
+    Hide(); return;
+   }
+   release = -1;
+   if (card != lastCard) { lastCard = card; t = 0; lockLane = -1; } else t += Time.unscaledDeltaTime;
    Draw(st, index, attack, wall, card);
   }
 
-  void Hide() {
+  void Hide(bool keepUnder = false) {
+   LockTexts(false);
    if (!drawn) return; drawn = false;
-   under.Begin(); under.End(); over.Begin(); over.End(); deleteText.gameObject.SetActive(false);
+   if (!keepUnder) { under.Begin(); under.End(); }
+   over.Begin(); over.End(); deleteText.gameObject.SetActive(false);
+  }
+  void DrawRelease() {
+   release += Time.unscaledDeltaTime; float f = Mathf.Clamp01(release / .5f);
+   under.Begin();
+   if (f < 1) { under.GlowFlat(releasePoint, 120, HudFx.Cy, .7f * (1 - f)); HudFx.Arc(under, releasePoint, Mathf.Lerp(54, 110, f), 0, 6.2832f, HudFx.A(HudFx.Cy, 1 - f), 3); }
+   under.End();
+   if (f >= 1) release = -1;
   }
 
   void Draw(Battle st, int index, bool attack, bool wall, CardView card) {
@@ -102,9 +149,7 @@ namespace Breach.UI {
     // 4. target marks
     if (tg.attack) {
      if (h) {
-      for (int q = 0; q < 6; q++) { float ang = q / 6f * Mathf.PI * 2; under.FillRect(tg.center.x + Mathf.Cos(ang) * 36 - 3, tg.center.y + Mathf.Sin(ang) * 36 - 3, 6, 6, A(White, .9f)); }
-      under.Glow(tg.center, 50, Cyan, .6f);
-      // the public route (same as BattleController.Preview, drawn again above the dark layer)
+      // the public route (same as BattleController.Preview, drawn again above the dark layer); the lock sits on its arrival server (below)
       under.Stroke(BattleController.Points(st.Route(0, tg.i)), 3, A(Gold, .85f), true);
      }
     } else if (tg.wall) {
@@ -121,6 +166,12 @@ namespace Breach.UI {
     }
     k++;
    }
+   // 4b. 잠금: 올려 둔 합법 채널의 도착 서버(상대 쪽 y 200)에. 다른 채널로 옮기면 처음부터 다시 좁혀 든다
+   if (attack && hv.HasValue && hv.Value.legal) {
+    var route = st.Route(0, hv.Value.i); var at = new Vector2(BattleController.LaneX[route.End], 200);
+    if (lockLane != hv.Value.i) { lockLane = hv.Value.i; lockAge = 0; lockRange = Mathf.RoundToInt(PathMath.Length(BattleController.Points(route))); } else lockAge += Time.unscaledDeltaTime;
+    lockPoint = at; DrawLock(at, LockK, hv.Value.i, 1);
+   } else { lockLane = -1; LockTexts(false); }
    // 5. illegal target under the pointer: red X
    if (hv.HasValue && !hv.Value.legal) { var c = hv.Value.center; under.Stroke(new[] { c + new Vector2(-14, -14), c + new Vector2(14, 14) }, 4, A(Red, .95f), true); under.Stroke(new[] { c + new Vector2(14, -14), c + new Vector2(-14, 14) }, 4, A(Red, .95f), true); }
    under.End();

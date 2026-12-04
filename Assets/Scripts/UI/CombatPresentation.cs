@@ -97,6 +97,12 @@ namespace Breach.UI
         public RectTransform BoardEffect(string name) => Ui.Rect(name,layer,0,0,1920,1080);
         RectTransform underServers;
         public RectTransform BoardEffectUnderServers(string name) => Ui.Rect(name, underServers ? underServers : layer, 0, 0, 1920, 1080);
+        // 오래 남는 판 장식 층(14주차 HUD): 서버 아래 이벤트 빛 층 바로 밑, 카메라를 따라가고 Cancel 에 지워지지 않는다
+        public RectTransform TrackedLayerUnderServers(string name)
+        {
+            var parent = underServers ? underServers.parent : layer.parent; var r = Ui.Rect(name, parent, 0, 0, 1920, 1080);
+            if (underServers) r.SetSiblingIndex(underServers.GetSiblingIndex()); Track(r); return r;
+        }
         // Rung segments of a packet path (two consecutive cells on one row): where along the path it starts, and its ends
         // inset 16 px from the lanes like the HTML (8 x 2).
         static List<(float at, int index, Vector2 a, Vector2 b)> RungCrossings(Shot s)
@@ -167,6 +173,8 @@ namespace Breach.UI
         // 시안의 직선 거리 d 는 BattleController.Points 폴리라인 위 길이로 바꿔 쓴다(가로선을 타면 빔·꺾쇠·어둡게 구멍도 꺾인다).
         const float Charge = 1.3f, Reach = .5f, Snap = .25f, Extend = .2f, Fade = .35f, Struggle = 1.4f;
         const float FollowHold = Extend + .3f, FollowBack = .5f; // 이긴 탄 따라가기: 착탄 뒤 .3초 머묾, .5초에 돌아옴
+        // 14주차 확정(12-04 결과 2차 C = 1차 E 착탄 느리게): 착탄 빛·파편·고리를 2.5배 느리게, 첫 착탄부터 1.1초 동안 화면 18% 어둡게, 착탄 글자는 .9초 머문 뒤 .4초에 사라짐
+        public const float SlowHit = 2.5f; public float FirstLand { get; private set; } = -1; public event Action Landed;
         // 검사·다른 연출이 읽는 시간 값
         public const float ChargeSeconds = Charge, ReachSeconds = Reach, StruggleSeconds = Struggle;
         static readonly float[] Pumps = { .15f, .45f, .75f };
@@ -404,8 +412,9 @@ namespace Breach.UI
             int target = 1 - s.Owner, end = s.packet.End;
             if (report.Before[target, end] <= 0) return;
             dealt[target, end] += damage; int shown = Mathf.Max(c.State.Health[target, end], report.Before[target, end] - dealt[target, end]);
-            if (!zero) { s.hits = true; var hitLight = new EventFx.Plan(); hitLight.Rings.Add((s.path.Last(), Color.white, 26, 70, 0)); hitLight.Rings.Add((s.path.Last(), EventFx.Side(target), 26, 50, .08f)); StartCoroutine(EventFx.Run(lightRoot, hitLight, () => Delta, 1)); }
-            if (label) StartCoroutine(Impact(root, s.path.Last(), shown == 0 ? "서버 소실" : "착탄", zero ? ZeroGold : s.Owner == 0 ? Ui.Cyan : Ui.Red, false, true));
+            if (FirstLand < 0) { FirstLand = FlightTime; Landed?.Invoke(); }
+            if (!zero) { s.hits = true; var hitLight = new EventFx.Plan(); hitLight.Rings.Add((s.path.Last(), Color.white, 26, 70, 0)); hitLight.Rings.Add((s.path.Last(), EventFx.Side(target), 26, 50, .08f)); StartCoroutine(EventFx.Run(lightRoot, hitLight, () => Delta / SlowHit, 1)); }
+            if (label) StartCoroutine(Impact(root, s.path.Last(), shown == 0 ? "서버 소실" : "착탄", zero ? ZeroGold : s.Owner == 0 ? Ui.Cyan : Ui.Red, false, true, .9f));
             c.servers.First(v => v.owner == target && v.channel == end).Render(shown, 0);
         }
         // 정면 힘겨루기가 아닌 탄의 일반 몫: 단독, 차단, 부분 교차·다대다 상쇄
@@ -438,8 +447,8 @@ namespace Breach.UI
             if (!s.arrived) { s.arrived = true; if (s.NormalLeft > 0) Arrive(s, s.NormalLeft, false, true, root, lightRoot, report); }
             float u = e - Reach;
             Beam(g, s, u < .25f ? 0 : L * EIn((u - .25f) / Fade), L, Width(power), 1 - Mathf.Clamp01((u - .25f) / Fade) * .6f);
-            Hit(g, s, u / .45f);
-            s.head = L; s.position = s.path[s.path.Count - 1]; return u < .25f + Fade;
+            Hit(g, s, u / (.45f * SlowHit));
+            s.head = L; s.position = s.path[s.path.Count - 1]; return u < .45f * SlowHit;
         }
         // 12_zeroday.js B(core): 제로데이 몫 = 빔 속 금색 심선 2.5 px(255,214,90). 일반 빔과 같은 가속(L (u/F)^2)으로 날아가 접점을 뚫고(±40 px 안에서
         // 옆으로 금색 불꽃 10개 · 빛 46) 그대로 착탄(금색 고리 20 -> 64 · 빛 60 · 파편 10). 방화벽에서는 멈추고 작은 금색 고리 10 -> 40.
@@ -464,7 +473,7 @@ namespace Breach.UI
             if (!blocked)
             {
                 if (!s.coreArrived && e >= Reach) { s.coreArrived = true; bool mainLands = s.clash == null && s.HasBeam && !s.Stops && s.NormalLeft > 0; Arrive(s, s.Zero, true, !mainLands, root, lightRoot, report); }
-                float k = (e - Reach) / .45f; Vector2 p = s.path[s.path.Count - 1];
+                float k = (e - Reach) / (.45f * SlowHit); Vector2 p = s.path[s.path.Count - 1];
                 if (k > 0 && k < 1 && report.Before[1 - s.Owner, s.packet.End] > 0) { RingA(g, p, ZeroGold, Mathf.Lerp(20, 64, EOut(k)), 1 - k, 3); g.Glow(p, 60 * (1 - k * .4f), ZeroGold, (1 - k) * .8f); Shards(g, p, ZeroGold, k, 10, 50, 5, Vector2.zero, 4); }
             }
             else
@@ -531,7 +540,7 @@ namespace Breach.UI
                     float L = s.length, d = rr < Extend ? Mathf.Lerp(rch[o], L, EIn(rr / Extend, 2)) : L, a = rr < Extend + .25f ? 1 : 1 - Mathf.Clamp01((rr - Extend - .25f) / Fade) * .6f;
                     Beam(g, s, rr < Extend + .25f ? 0 : L * EIn((rr - Extend - .25f) / Fade), d, Width(k.rem), a);
                     if (rr < Extend) Head(g, s, d, k.rem, 1);
-                    else { if (!s.arrived) { s.arrived = true; if (s.NormalLeft > 0) Arrive(s, s.NormalLeft, false, true, root, lightRoot, report); } Hit(g, s, (rr - Extend) / .45f); }
+                    else { if (!s.arrived) { s.arrived = true; if (s.NormalLeft > 0) Arrive(s, s.NormalLeft, false, true, root, lightRoot, report); } Hit(g, s, (rr - Extend) / (.45f * SlowHit)); }
                     s.head = d; s.position = PathMath.At(s.path, d); focus = s.position;
                 }
             }
@@ -541,12 +550,12 @@ namespace Breach.UI
         static float EndTime(Shot s)
         {
             float t;
-            if (s.clash != null) t = s.clash.win == s.Owner ? s.clash.c1 + Extend + .25f + Fade : s.clash.c1 + Mathf.Max(Snap, .3f);
+            if (s.clash != null) t = s.clash.win == s.Owner ? s.clash.c1 + Extend + Mathf.Max(.25f + Fade, .45f * SlowHit) : s.clash.c1 + Mathf.Max(Snap, .3f);
             else if (!s.HasBeam) t = 0;
             else if (s.Stops) t = s.contactTime + Snap;
-            else t = Reach + .25f + Fade;
-            // 제로데이 심: 0.25초 머문 뒤 0.35초에 걷힘, 착탄 고리 0.45초
-            if (s.Zero > 0) t = Mathf.Max(t, Reach + .6f);
+            else t = Reach + Mathf.Max(.25f + Fade, .45f * SlowHit);
+            // 제로데이 심: 0.25초 머문 뒤 0.35초에 걷힘, 착탄 고리 0.45초(느린 착탄 2.5배)
+            if (s.Zero > 0) t = Mathf.Max(t, Reach + Mathf.Max(.6f, .45f * SlowHit));
             return t;
         }
         // ---------- 카메라 (06_show.js mountShow · 08_clash.js ZOOM.cam · 09_impact.js planU) ----------
@@ -612,7 +621,7 @@ namespace Breach.UI
         public IEnumerator Play(Resolution report)
         {
             int version = ++playbackVersion;
-            ClashPhase = "idle"; ClashContact = -1; ChargeTime = FlightTime = 0; dealt = new int[2, 3];
+            ClashPhase = "idle"; ClashContact = -1; ChargeTime = FlightTime = 0; dealt = new int[2, 3]; FirstLand = -1;
             BlockContactCount=0;yield return BeginResolution();
             var root = Ui.Rect("공격 흐름", layer, 0, 0, 1920, 1080);
             var painter = FxPainter.Create("빔 연출", root); // 숫자 글자들이 이 위에 그려지도록 먼저 만든다
@@ -647,6 +656,8 @@ namespace Breach.UI
             // 어둡게(서버 아래, 판 좌표라 카메라를 따라간다)
             dimRoot = BoardEffectUnderServers("집중 어둡게"); dimRoot.SetAsFirstSibling(); var dimRef = dimRoot;
             var dim = FxDim.Create("어둡게 - 구멍", dimRoot);
+            // 느린 착탄 동안 화면 전체 18% 어둡게(1.1초에 걷힘). 판 밖까지 덮도록 카메라 층 밖 game 위에 둔다
+            var landDim = Ui.Box("느린 착탄 - 어둡게", c.game.transform, -200, -200, 2320, 1480, Color.clear); landDim.raycastTarget = false; landDim.transform.SetSiblingIndex(layer.GetSiblingIndex());
             foreach (var s in shots)
             {
                 dim.Layers[0].Spots.Add(new Vector3(s.path[0].x, s.path[0].y, 130));
@@ -696,6 +707,7 @@ namespace Breach.UI
                 painter.End();
                 for (int si = 0; si < shots.Count; si++) { var s = shots[si]; float p = s.head / s.length; foreach (var cross in crossings[si]) if (p >= cross.at && !crossed.Contains((si, cross.index)) && s.packet.Power > 0) { crossed.Add((si, cross.index)); StartCoroutine(BridgeDots.RungFlash(lightRoot, cross.a, cross.b, () => Delta)); } }
                 if (dimRef) { dim.Layers[0].Alpha = WindupDim(T); dim.Layers[1].Alpha = FireDim(elapsed, lastT); dim.Refresh(); }
+                if (landDim) landDim.color = new Color(0, 0, 0, FirstLand < 0 ? 0 : .18f * (1 - Mathf.Clamp01((elapsed - FirstLand) / 1.1f)));
                 // 11-27 사용자 "힘겨루기가 없어도 카메라 확대가 되는데 겨루기 없으면 확대하지말자. 흔들림은 해도 될듯": 힘겨루기가 없으면 확대·튕김 없이 흔들림만
                 var cam = Cam(clashes.Count > 0 ? E : null, elapsed);
                 FrameCam(cam.z, cam.p, Shake(shakes, T)); yield return null; if (elapsed >= duration) break;
@@ -703,17 +715,19 @@ namespace Breach.UI
             if (Cancelled(version, root)) yield break;
             ClashPhase = "idle";
             painter.Begin(); painter.End(); foreach (var x in texts) x.color = Color.clear;
-            if (dimRoot) Destroy(dimRoot.gameObject);
+            if (dimRoot) Destroy(dimRoot.gameObject); if (landDim) Destroy(landDim.gameObject);
             Phase = "return";
             for (float t = 0; t < 1; t += Delta / .45f) { if (Cancelled(version, root)) yield break; Progress = t; Frame(new Vector2(982, 487), 1 - Smooth(t)); yield return null; }
             if (Cancelled(version, root)) yield break;
             ResetView(); Destroy(root.gameObject); Phase = "idle"; ClashPhase = "idle"; Progress = 0;
         }
         // labelOnly: 착탄 글자만(빛·파편은 빔 착탄 그림이 맡는다)
-        IEnumerator Impact(Transform parent, Vector2 p, string caption, Color ink, bool labelBelow = false, bool labelOnly = false)
+        IEnumerator Impact(Transform parent, Vector2 p, string caption, Color ink, bool labelBelow = false, bool labelOnly = false, float hold = 0)
         {
             var root = Ui.Rect("충돌 결과", parent, p.x, p.y, 1, 1); var glow = labelOnly ? null : Flare(root, "충돌광", Vector2.zero, ink, 1.15f); var bits = new List<Shape>(); if (!labelOnly) for (int n = 0; n < 12; n++) bits.Add(Ui.Box("회로 파편", root, 0, 0, 4, 2, ink)); var label = Ui.Text("결과", root, -90, labelBelow ? 24 : -50, 180, 28, caption, c.font, 18, ink); label.alignment = TextAlignmentOptions.Center;
-            for (float t = 0; t < 1; t += Delta / .36f) { if (!root) yield break; float e = 1 - Mathf.Pow(1 - t, 3); label.color = new Color(ink.r, ink.g, ink.b, 1 - e); if (glow) glow.color = label.color; for (int n = 0; n < bits.Count; n++) { float a = n * Mathf.PI * 2 / bits.Count; At(bits[n].rectTransform, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (14 + e * 58)); bits[n].color = new Color(ink.r, ink.g, ink.b, 1 - t); } yield return null; }
+            for (float t = 0; t < hold; t += Delta) { if (!root) yield break; label.color = ink; yield return null; }
+            float span = hold > 0 ? .4f : .36f;
+            for (float t = 0; t < 1; t += Delta / span) { if (!root) yield break; float e = 1 - Mathf.Pow(1 - t, 3); label.color = new Color(ink.r, ink.g, ink.b, 1 - e); if (glow) glow.color = label.color; for (int n = 0; n < bits.Count; n++) { float a = n * Mathf.PI * 2 / bits.Count; At(bits[n].rectTransform, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (14 + e * 58)); bits[n].color = new Color(ink.r, ink.g, ink.b, 1 - t); } yield return null; }
             Destroy(root.gameObject);
         }
         void OnDisable() { Cancel(); }

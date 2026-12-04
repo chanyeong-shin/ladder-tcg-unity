@@ -10,7 +10,7 @@ namespace Breach.UI
     // HTML B at its native 1280 x 720. The canvas scales the whole composition.
     public sealed class TitleBScreen : MonoBehaviour
     {
-        BattleController c; TitleBBackdrop backdrop, glitchFx; RectTransform root, art, logoRect; TMP_Text ghostC, ghostR; CanvasGroup ghost;
+        BattleController c; TitleBBackdrop backdrop, glitchFx; RectTransform root, art, logoRect; TMP_Text ghostC, ghostR; CanvasGroup ghost; TitleScope scope;
         readonly List<Button> menu = new List<Button>();
         readonly List<MenuSignal> signals = new List<MenuSignal>();
         MenuSignalNoise menuNoise;
@@ -30,10 +30,13 @@ namespace Breach.UI
             root=Ui.Rect("메인 - 타이틀 B",c.stage,0,0,1280,720);root.localScale=Vector3.one*1.5f;c.title=root.gameObject;
             art=Ui.Rect("B 배경 - 충돌과 회로",root,0,0,1280,720);
             backdrop=art.gameObject.AddComponent<TitleBBackdrop>();backdrop.raycastTarget=false;
+            // 14주차 확정(12-04): 두 망 조리개 조준경(비네트 · 조리개 · 눈금 · 격자 · 숫자 · 메뉴 고리)을 바탕과 로고 사이에
+            scope=TitleScope.Create(this,root,c.titleFont?c.titleFont:c.font);
             var text=Ui.Rect("B 중앙 로고",root,0,0,1280,720);logo=text.gameObject.AddComponent<CanvasGroup>();logo.blocksRaycasts=false;
             Label(text,"BREACH",198,145,135,8,new Color(.945f,.969f,1),true);
             Label(text,"PROTOCOL",328,80,59,20,new Color(.74f,.81f,.86f),true);
-            Label(text,"TWO NETWORKS. ONE SURVIVOR.",85,24,14,5,new Color(.66f,.82f,.86f),true);
+            // 6차 E(12-04): 문구를 조준경 위쪽 눈금에 가리지 않게 조준경 안 BREACH 바로 위로(1920 기준 y 250 · 16 px = 1280 기준 가운데 166.7 · 10.7 px)
+            Label(text,"TWO NETWORKS. ONE SURVIVOR.",155,24,10.7f,3.8f,new Color(.66f,.82f,.86f),true);
             Label(text,"침투 프로토콜",403,36,20,0,new Color(.76f,.85f,.89f));logoRect=text;
             // #logoGhost: cyan/red BREACH copies pulled apart for 0.18 s when the title lands (HTML tab 1).
             var ghosts=Ui.Rect("B 로고 잔상",root,0,0,1280,720);ghost=ghosts.gameObject.AddComponent<CanvasGroup>();ghost.blocksRaycasts=false;ghost.alpha=0;
@@ -133,6 +136,13 @@ namespace Breach.UI
             Button display=null;display=ModalButton(panel,Screen.fullScreen?"전체 화면 → 창 모드":"창 모드 → 전체 화면",140,()=>{bool full=!Screen.fullScreen;Screen.fullScreen=full;PlayerPrefs.SetInt("Fullscreen",full?1:0);if(!PlayerPrefs.HasKey("WindowWidth"))PlayerPrefs.SetInt("WindowWidth",1600);PlayerPrefs.Save();display.GetComponent<TMP_Text>().text=full?"전체 화면 → 창 모드":"창 모드 → 전체 화면";});
             int[] widths={1280,1600,1920};for(int i=0;i<3;i++){int width=widths[i];ModalButton(panel,width+" × "+(width*9/16),205+i*48,()=>{Screen.SetResolution(width,width*9/16,Screen.fullScreen);PlayerPrefs.SetInt("WindowWidth",width);PlayerPrefs.SetInt("Fullscreen",Screen.fullScreen?1:0);PlayerPrefs.Save();});}
             ModalButton(panel,"돌아가기",410,CloseModal);EventSystem.current.SetSelectedGameObject(display.gameObject);
+        }
+        // 대기 때 4초마다 .15초 작은 글리치: 조리개가 어긋나고(TitleScope) 로고 청록·적 잔상이 다시 나온다(5차 E)
+        void Update()
+        {
+            if(!ready||!scope||!root||!root.gameObject.activeInHierarchy)return;
+            bool kick=scope.Kick;ghost.alpha=kick?.6f:0;if(!kick)return;int tick=Mathf.FloorToInt(Time.unscaledTime*24);
+            ghostC.rectTransform.anchoredPosition=new Vector2(100-8-TitleBBackdrop.Rnd(tick,13)*10,-198);ghostR.rectTransform.anchoredPosition=new Vector2(100+8+TitleBBackdrop.Rnd(tick,14)*10,-198);
         }
         void OnDestroy(){if(intro!=null)StopCoroutine(intro);}
     }
