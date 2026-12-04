@@ -45,15 +45,14 @@ namespace Breach.UI {
    Mark("start", true); c.startButton.onClick.Invoke(); yield return Until(() => c.CanInput, "start"); yield return Hold(.8f); Mark("start", false);
 
    // ---- 1라운드: 내 공격 턴 ----
-   Fixture(0); var s = c.State; s.Power[0, 2] = 1;
+   // 공격력은 미리 넣지 않는다(12-04 본인: "왜 1이 처음부터 장전되있음? 이거 오해 불러오는거 아님?") — 판은 빈 채로 시작하고, 카드를 놓아 장전한다
+   Fixture(0); var s = c.State;
    s.Hands[0].AddRange(new[] { Card.Inject, Card.Inject, Card.Buffer, Card.Overflow, Card.Firewall }); s.Hands[1].AddRange(new[] { Card.Inject, Card.Reroute, Card.Inject, Card.Buffer });
    Commit(); yield return Hold(1.5f);
    // 3 판: 사다리 3채널, 양쪽 서버, 가운데 HUD
    Mark("board", true); yield return Hold(5f); Mark("board", false);
-   // 손패에 마우스를 올리면 카드가 올라오고, 서버에 올리면 그 채널을 미리 본다
+   // 손패에 마우스를 올리면 카드가 올라온다(서버 길 미리 보기는 카드를 놓아 장전한 뒤 "path" 에서)
    Mark("hover", true); for (int k = 0; k < 3; k++) { c.HandViews[k].OnPointerEnter(null); yield return Hold(.6f); c.HandViews[k].OnPointerExit(null); }
-   var sv = FindObjectsByType<ServerView>(FindObjectsSortMode.None).FirstOrDefault(v => v.owner == 0 && v.channel == 2);
-   if (sv) { sv.OnPointerEnter(null); yield return Hold(1.4f); sv.OnPointerExit(null); } else notes.Add("server view not found");
    yield return Hold(.3f); Mark("hover", false);
    // 5 카드 확대: 강화 카드(버퍼 오버플로) → 용어에 마우스를 올리면 풀이가 켜짐
    Mark("zoom", true); CardZoom.ForcePointer = new Vector2(1700, 1000); c.OpenZoom(3); yield return Hold(1.8f); CardZoom.ForcePointer = new Vector2(1530, 260); yield return Hold(1.6f); CardZoom.ForcePointer = null; c.zoom.Close(); yield return Hold(.8f); Mark("zoom", false);
@@ -64,6 +63,9 @@ namespace Breach.UI {
    EffectPicker.Choice = ActivateFx.Lockon;
    Mark("hold", true); var d = Begin(Card.Inject); yield return Move(d, Stage(1500, 560), .5f); yield return Move(d, Stage(702, 600), .7f); yield return Hold(.5f); yield return Move(d, Stage(1262, 600), .9f); yield return Hold(1.3f); Mark("hold", false);
    Mark("drop", true); d.view.OnEndDrag(d.e); yield return Until(() => c.feedback.Phase == "fragment" || c.feedback.Phase == "", "scan"); yield return Until(() => c.Settled, "inject 1 settled"); yield return Hold(.8f); Mark("drop", false);
+   // 방금 장전한 CH3 서버에 마우스를 올리면 그 공격이 지나갈 길을 미리 본다
+   var sv = FindObjectsByType<ServerView>(FindObjectsSortMode.None).FirstOrDefault(v => v.owner == 0 && v.channel == 2);
+   Mark("path", true); if (sv) { sv.OnPointerEnter(null); yield return Hold(1.8f); sv.OnPointerExit(null); } else notes.Add("server view not found"); yield return Hold(.3f); Mark("path", false);
    // 방화벽 들기: 판이 어두워지고 놓을 채널에 금색 차단선 → 판 밖에 놓아 손패로 돌려보냄(이번 판에서는 쓰지 않음)
    Mark("firewall", true); d = Begin(Card.Firewall); Vector2 home = d.e.position; yield return Move(d, Stage(982, 600), .9f); yield return Hold(1.6f); yield return Move(d, Stage(422, 600), .7f); yield return Hold(1f); yield return Move(d, home, .6f); d.view.OnEndDrag(d.e); yield return Until(() => c.Settled, "firewall back"); yield return Hold(.5f); Mark("firewall", false);
    // 11 버퍼 오버플로(내 강화 카드는 낸 순간 연출): 4장 → 손패 5장 상한을 넘친 카드는 회로선으로 분해, MY HAND 막대가 참
@@ -77,6 +79,8 @@ namespace Breach.UI {
    // 13 행동 취소: 방금 낸 코드 주입을 되돌림
    Mark("undo", true); yield return Hold(.5f); c.undoButton.onClick.Invoke(); yield return Hold(2.5f); Mark("undo", false);
    EffectPicker.Choice = ActivateFx.Lockon;
+   // 같은 채널에 한 장 더: 되돌린 코드 주입을 CH3 에 놓아 공격력이 쌓이는 것(1 → 2)을 보인다. 1라운드 힘겨루기(내 2 : 상대 1)가 여기서 나온다
+   Mark("stack", true); d = Begin(Card.Inject); yield return Move(d, Stage(1262, 600), .9f); yield return Hold(.3f); d.view.OnEndDrag(d.e); yield return Until(() => c.Settled, "stack settled"); yield return Hold(1f); Mark("stack", false);
    // 상대 방어 턴: 코드 주입 CH3 (방어 턴 행동은 발동 때까지 비공개)
    Mark("turn1", true); yield return EndMyAction(); Mark("turn1", false);
    // 24 배속: 상대가 카드를 내는 동안 누르고 있기(4배)
