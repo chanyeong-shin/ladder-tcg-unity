@@ -83,7 +83,7 @@ namespace Breach.UI {
   void Update() {
    if (!c) return;
    // stage 안으로 옮긴 뒤 타이틀 화면에도 보여서, 게임 화면일 때만 켠다
-   if (group) { bool on = c.game.activeSelf && !(c.title && c.title.activeSelf); if (group.gameObject.activeSelf != on) group.gameObject.SetActive(on); if (!on) return; }
+   if (group) { bool on = c.game.activeSelf && !(c.title && c.title.activeSelf) && !(c.result && c.result.activeSelf); /* 12-04: the result screen and its replay (child of result) showed the picker on top */ if (group.gameObject.activeSelf != on) group.gameObject.SetActive(on); if (!on) return; }
    if (group && c.presentation) group.alpha = c.presentation.PeripheralAlpha; // dims with the other side UI during the resolve
    Refresh(); bool any = false;
    foreach (var t in tiles) {
