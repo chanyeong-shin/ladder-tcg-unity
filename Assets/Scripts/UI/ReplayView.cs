@@ -50,7 +50,12 @@ namespace Breach.UI {
    bgRoot = Ui.Rect("판 바탕", replica, 0, 0, 1920, 1080);
    for (int i = 0; i < 3; i++) {
     var copy = Instantiate(c.backgrounds[i], bgRoot); copy.name = "판 바탕 " + (i == 0 ? "파랑" : i == 1 ? "빨강" : "동시 발동"); copy.SetActive(true);
-    foreach (var b in copy.GetComponentsInChildren<Selectable>(true)) b.enabled = false; bgs[i] = copy.GetComponent<CanvasGroup>() ?? copy.AddComponent<CanvasGroup>(); bgs[i].alpha = 0;
+    foreach (var b in copy.GetComponentsInChildren<Selectable>(true)) b.enabled = false;
+    // UnityEngine.Object overloads == null; ?? only checks CLR null and can keep a destroyed component wrapper.
+    var group = copy.GetComponent<CanvasGroup>();
+    if (!group) group = copy.AddComponent<CanvasGroup>();
+    if (!group) throw new MissingComponentException("Could not create CanvasGroup on replay background '" + copy.name + "'.");
+    bgs[i] = group; bgs[i].alpha = 0;
    }
    pend = Ui.Text("강화 카드 대기", replica, 582, 121 - 1.16f * 13, 800, 20, "", c.font, 13, GD); pend.alignment = TextAlignmentOptions.TopRight; pend.textWrappingMode = TextWrappingModes.NoWrap;
    rungLayer = Ui.Rect("회선", replica, 0, 0, 1920, 1080); rungLayer.gameObject.AddComponent<CanvasGroup>();
