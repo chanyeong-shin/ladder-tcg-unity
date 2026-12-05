@@ -54,7 +54,8 @@ namespace Breach.UI
             foreach (var label in replayButton.GetComponentsInChildren<TMP_Text>(true)) label.text = "전투 다시 보기 / REPLAY";
             ReplayButton = replayButton;
             // the result content fades out while the replay is open (fadeOnLog), so it gets its own group
-            var box = Ui.Rect("결과 내용", c.result.transform, 0, 0, 1920, 1080); contentGroup = box.gameObject.AddComponent<CanvasGroup>();
+            // 2026-12-05 user: "가운데로 올려". Title top 455 to summary bottom 906 centred on 680, so the whole block moves up 140 to centre on 540
+            var box = Ui.Rect("결과 내용", c.result.transform, 0, -140, 1920, 1080); contentGroup = box.gameObject.AddComponent<CanvasGroup>();
             foreach (var t in new Transform[] { c.resultLabel.transform, c.retryButton.transform, titleButton.transform, replayButton.transform }) t.SetParent(box, false);
             foreach (var b in new[] { c.retryButton, titleButton, replayButton }) b.gameObject.AddComponent<ResultButtonFx>();
             // first line baseline 859 (glyph bottom in the mockup capture); 27 px lines. The mockup's key line (ENTER · 다시 시작 ...) is left out (user 11-26: no control hints)

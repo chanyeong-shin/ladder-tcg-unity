@@ -31,12 +31,12 @@ namespace Breach.EditorTools {
    if(visible&&!string.IsNullOrEmpty(caption))rect.gameObject.AddComponent<ButtonFeedback>();return b;
   }
   static void Tint(Transform root){foreach(var g in root.GetComponentsInChildren<Graphic>(true)){var c=g.color;if(c.b>c.r*1.2f&&c.g>c.r*1.2f)g.color=new Color(c.b,c.r*.6f,c.g*.55f,c.a);}}
-  static CardView CardPrefab(Card type){string template=type==Card.Reroute?"reroute":type==Card.Firewall?"firewall":type==Card.ZeroDay?"zero":"inject";var root=Import(template,null);root.name="카드 - "+Cards.Names[(int)type];Place(root,0,0,126,201.6f);
+  static CardView CardPrefab(Card type){string template=type==Card.Reroute?"reroute":type==Card.Firewall?"firewall":type==Card.ZeroDay||type==Card.Overflow?"zero":"inject";var root=Import(template,null); // 2026-12-05 Overflow is an enhanced card: use the enhanced (gold, ENHANCED CHIP) template like ZeroDayroot.name="카드 - "+Cards.Names[(int)type];Place(root,0,0,126,201.6f);
    var hit=root.gameObject.AddComponent<Image>();hit.color=Color.clear;hit.raycastTarget=true;var view=root.gameObject.AddComponent<CardView>();view.card=type;
    // Replace fragmented captions with one editable body, preserving the approved chip artwork.
    foreach(var t in root.GetComponentsInChildren<TMP_Text>(true)){if(t.name=="Card_Name"){t.text=Cards.Names[(int)type];Place(t.rectTransform,11.76f,110.88f,103,13);}if(t.name=="Card_English"){t.text=Cards.English[(int)type];Place(t.rectTransform,11.76f,128.52f,103,10);}if(t.name.StartsWith("Effect_")||t.name=="Upgrade_From")UnityEngine.Object.DestroyImmediate(t.gameObject);}
    var body=Ui.Text("능력 설명",root,11.76f,146,103,50,Cards.Description[(int)type],font,6.3f,new Color(.75f,.85f,.9f));body.overflowMode=TextOverflowModes.Truncate;body.textWrappingMode=TextWrappingModes.Normal;
-   if(type==Card.Buffer||type==Card.Overflow){foreach(Transform ch in root.Cast<Transform>().ToArray()){var r=ch as RectTransform;float y=-r.anchoredPosition.y;if(y>28&&y<105&&r.sizeDelta.y<90)UnityEngine.Object.DestroyImmediate(ch.gameObject);}Color ink=new Color(1,.23f,.34f);for(int i=0;i<(type==Card.Buffer?2:4);i++){Ui.Box("메모리 뱅크 "+i,root,30+i*14,44,11,43,ink,false,1);for(int pin=0;pin<5;pin++)Ui.Box("메모리 접점",root,27+i*14,49+pin*7,3,2,ink);}if(type==Card.Overflow)Ui.Box("권한 상승 레일",root,3,3,120,195,Ui.Gold,false,1);}
+   if(type==Card.Buffer||type==Card.Overflow){foreach(Transform ch in root.Cast<Transform>().ToArray()){var r=ch as RectTransform;float y=-r.anchoredPosition.y;if(y>28&&y<105&&r.sizeDelta.y<90)UnityEngine.Object.DestroyImmediate(ch.gameObject);}Color ink=type==Card.Overflow?Ui.Gold:new Color(1,.23f,.34f);for(int i=0;i<(type==Card.Buffer?2:4);i++){Ui.Box("메모리 뱅크 "+i,root,30+i*14,44,11,43,ink,false,1);for(int pin=0;pin<5;pin++)Ui.Box("메모리 접점",root,27+i*14,49+pin*7,3,2,ink);}}
    string path="Assets/Prefabs/Card_"+type+".prefab";var prefab=PrefabUtility.SaveAsPrefabAsset(root.gameObject,path);UnityEngine.Object.DestroyImmediate(root.gameObject);return prefab.GetComponent<CardView>();
   }
   static ServerView ServerPrefab(int owner){var root=Ui.Rect(owner==0?"내 서버":"상대 서버",null,0,0,100,110);var s=root.gameObject.AddComponent<ServerView>();s.owner=owner;
@@ -48,6 +48,8 @@ namespace Breach.EditorTools {
    if(owner==1){Tint(normal);Tint(empty);}normal.gameObject.SetActive(false);empty.gameObject.SetActive(true);offline.gameObject.SetActive(false);
    var prefab=PrefabUtility.SaveAsPrefabAsset(root.gameObject,"Assets/Prefabs/Server_"+owner+".prefab");UnityEngine.Object.DestroyImmediate(root.gameObject);return prefab.GetComponent<ServerView>();
   }
+  // 2026-12-05 rebuild only the Overflow card prefab and its baked image, without regenerating the scene
+  public static void RebuildOverflowCard(){font=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/Fonts/NotoSansKR-Regular SDF.asset");if(!font)throw new Exception("Korean font missing");var view=CardPrefab(Card.Overflow);CardFxBake.Bake(view.gameObject,"CardFx_"+(int)Card.Overflow);AssetDatabase.SaveAssets();if(Application.isBatchMode)EditorApplication.Exit(0);}
   [MenuItem("Breach/승인 화면으로 새 씬 생성")]
   public static void Create(){
    AssetDatabase.Refresh();Directory.CreateDirectory("Assets/Scenes");Directory.CreateDirectory("Assets/Prefabs");
