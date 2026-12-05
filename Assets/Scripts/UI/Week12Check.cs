@@ -129,12 +129,17 @@ namespace Breach.UI {
    if (!zoom.IsOpen || zoom.Shown != Card.Inject || zoom.Index != 0) { Fail("Right-click on another hand card did not switch the zoom"); yield break; }
    right.position = Screen(1700, 220); zoom.Click(right);
    yield return Await(() => !zoom.IsOpen, "right-click close"); if (failed) yield break;
+   int undoBeforeToggle = c.State.UndoSteps, replayBeforeToggle = c.Replay.Steps.Count;
    views[2].OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Right, position = Center(views[2]) }); yield return null;
-   if (!zoom.IsOpen || zoom.Shown != Card.Reroute) { Fail("Right-click did not zoom"); yield break; }
+   if (zoom.IsOpen || c.EffectiveCardAt(2) != Card.Inject || c.State.UndoSteps != undoBeforeToggle || c.Replay.Steps.Count != replayBeforeToggle) { Fail("Right-click did not switch to inject mode independently of undo / replay"); yield break; }
+   views[2].OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Right, position = Center(views[2]) }); yield return null;
+   if (c.EffectiveCardAt(2) != Card.Reroute) { Fail("Second right-click did not restore the original effect"); yield break; }
+   views[2].OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left, clickCount = 2, position = Center(views[2]) }); yield return null;
+   if (!zoom.IsOpen || zoom.Shown != Card.Reroute) { Fail("Double-click did not open the card details after right-click was reserved for mode switching"); yield break; }
    yield return new WaitForSecondsRealtime(.6f); zoom.Click(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left, position = Screen(1700, 220) });
    yield return Await(() => !zoom.IsOpen, "outside click close"); if (failed) yield break;
    if (c.HoldingCard || c.State.Hands[0].Count != 3) { Fail("Zoom changed the hand"); yield break; }
-   passed.Add("one click = nothing; double-click and right-click zoom; right-click on another card switches; right-click / outside click close (Esc: key input, not simulated)");
+   passed.Add("one click = nothing; double-click opens card details; hand right-click toggles effect; zoom overlay right-click switches / closes (Esc: key input, not simulated)");
 
    // item 8: drag over the board .6x / 75% (week 13 05_drop.js; was 40%), off the board back to full
    var held = views[0]; var drag = new PointerEventData(EventSystem.current) { position = Center(held) };
@@ -200,7 +205,7 @@ namespace Breach.UI {
     yield return Await(() => deck.Time >= td, "deck " + td); if (failed) yield break;
     FxClock.Scale = 0; yield return null; moments.Add("deck t=" + deck.Time.ToString("0.000") + " focus=" + deck.Focus + " panel=" + deck.PanelText);
     yield return Shot("w12-deck-" + td.ToString("0.0")); FxClock.Scale = 1;
-    if (td == 2.0f && !deck.PanelText.Contains("제로데이") || td == 2.0f && !deck.PanelText.Contains("4.8%") || td == 2.0f && !deck.PanelText.Contains("9장째 안 나옴")) { Fail("Deck panel: " + deck.PanelText); yield break; }
+    if (td == 2.0f && !deck.PanelText.Contains("제로데이") || td == 2.0f && !deck.PanelText.Contains("9.1%") || td == 2.0f && !deck.PanelText.Contains("9장째 안 나옴")) { Fail("Deck panel: " + deck.PanelText); yield break; }
     if (td == 3.5f && deck.Focus != 3) { Fail("Deck turned by itself (focus " + deck.Focus + ")"); yield break; } // 11-27: 저절로 넘어가지 않음
    }
    moments.Add("deck-click t=" + deck.Time.ToString("0.000")); deck.ClickAt(new Vector2(320, 500)); if (deck.Focus != 2) { Fail("Click on the left card did not bring it to the middle (" + deck.Focus + ")"); yield break; }
@@ -218,7 +223,7 @@ namespace Breach.UI {
    deck.Click(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Right, position = Screen(960, 500) });
    yield return Await(() => !deck.IsOpen, "deck right-click close"); if (failed) yield break;
    deck.HistoryOverride = null;
-   passed.Add("deck view: deck click opens, ZERO-DAY 4.8% / 9장째, no automatic turn (7 s idle), card click / wheel turn, info panel click ignored, dim click close, reopen, right-click close (Esc: key input, not simulated)");
+   passed.Add("deck view: deck click opens, ZERO-DAY 9.1% / 9장째, no automatic turn (7 s idle), card click / wheel turn, info panel click ignored, dim click close, reopen, right-click close (Esc: key input, not simulated)");
 
    // item 9: ESC menu (the pointer is parked off the buttons like the mockup capture)
    Fixture(0, 0); c.State.Hands[0].Add(Card.Inject); c.State.SaveAction(); c.Render(); yield return new WaitForSecondsRealtime(.3f);

@@ -38,8 +38,8 @@ namespace Breach {
   public int Next(int max){random^=random<<13;random^=random>>17;random^=random<<5;return (int)(random%(uint)max);}
   // Draw record (week 12 deck view, read only for the rules): every card that actually entered each hand, oldest first.
   public readonly List<Card>[] Drawn={new List<Card>(),new List<Card>()};
-  public static readonly int[] Weights={10,5,3,1,1,1};public const int WeightSum=21;
-  public void Draw(int player,int count){int[] weights=Weights;for(int i=0;i<count&&Hands[player].Count<5;i++){int r=Next(21);for(int c=0;c<6;c++){r-=weights[c];if(r<0){Hands[player].Add((Card)c);Drawn[player].Add((Card)c);break;}}}}
+  public static readonly int[] Weights={0,5,3,1,1,1};public const int WeightSum=11;
+  public void Draw(int player,int count){int[] weights=Weights;for(int i=0;i<count&&Hands[player].Count<5;i++){int r=Next(WeightSum);for(int c=0;c<6;c++){r-=weights[c];if(r<0){Hands[player].Add((Card)c);Drawn[player].Add((Card)c);break;}}}}
   // Turn start: nothing before this point can be undone. Each Play pushes one step;
   // a draw reveals new cards, so it locks itself and every earlier step.
   public void SaveAction(){history.Clear();}
@@ -47,16 +47,18 @@ namespace Breach {
   public bool CanUndo {get{return Phase<2&&Winner==-1&&history.Count>0;}}
   public int UndoSteps {get{return history.Count;}}
   public bool Undo(){if(!CanUndo)return false;var snapshot=history[history.Count-1];history.RemoveAt(history.Count-1);Power=(int[,])snapshot.Power.Clone();Zero=(int[,])snapshot.Zero.Clone();Pierce=(bool[,])snapshot.Pierce.Clone();Rungs=(int[])snapshot.Rungs.Clone();RungOwners=(int[])snapshot.Owners.Clone();RungRiders=(int[])snapshot.Riders.Clone();Hands=snapshot.Hands.Select(h=>new List<Card>(h)).ToArray();Hidden=new List<Secret>(snapshot.Hidden);random=snapshot.Random;return true;}
-  public bool CanPlay(int owner,int index,int target){
+  public bool CanPlay(int owner,int index,int target){return CanPlay(owner,index,target,false);}
+  public bool CanPlay(int owner,int index,int target,bool useInject){
    if(Winner!=-1||Phase>=2||owner!=Actor||index<0||index>=Hands[owner].Count)return false;
-   Card c=Hands[owner][index];
+   Card c=useInject?Card.Inject:Hands[owner][index];
    if(c==Card.Inject||c==Card.ZeroDay)return target>=0&&target<3&&Health[owner,target]>0;
    if(c==Card.Firewall)return target>=0&&target<3;
    if(c==Card.Reroute){if(target<0||target>=18)return false;int slot=Slot(target);if(Rungs[slot/2]==-1)return true;return Rungs[slot/2]==slot%2&&Color(target)==0;}
    if(IsDraw(c))return !DrawUsed;
    return true;
   }
-  public bool Play(int owner,int index,int target){if(!CanPlay(owner,index,target))return false;history.Add(Capture());Card c=Hands[owner][index];Hands[owner].RemoveAt(index);
+  public bool Play(int owner,int index,int target){return Play(owner,index,target,false);}
+  public bool Play(int owner,int index,int target,bool useInject){if(!CanPlay(owner,index,target,useInject))return false;history.Add(Capture());Card c=useInject?Card.Inject:Hands[owner][index];Hands[owner].RemoveAt(index);
    if(IsDraw(c))DrawUsed=true; // a draw clears history below, so undo can never give the turn's draw back
    // Draw cards draw at once (OVERFLOW stays face down until resolve, but its draw is not deferred).
    if(c==Card.Overflow){Hidden.Add(new Secret(owner,c,target));Draw(owner,4);history.Clear();return true;}
@@ -114,10 +116,10 @@ namespace Breach {
   // Weight of the 'defender blocks each path with 1' assumption on the bot's attack turn.
   // Above .5 a stacked packet beats a second lone packet; below 1 a lone packet keeps some value.
   public const float BlockBelief=2f/3;
-  float BotValue(int index,int target){
-   var open=BotView();if(index>=0)open.Play(1,index,target);
+  float BotValue(int index,int target,bool useInject=false){
+   var open=BotView();if(index>=0)open.Play(1,index,target,useInject);
    if(Phase!=0)return Outcome(open);
-   var blocked=BotView();if(index>=0)blocked.Play(1,index,target);
+   var blocked=BotView();if(index>=0)blocked.Play(1,index,target,useInject);
    for(int lane=0;lane<3;lane++)if(blocked.Power[1,lane]>0)blocked.Power[1,lane]--;
    return (1-BlockBelief)*Outcome(open)+BlockBelief*Outcome(blocked);
   }
@@ -126,30 +128,35 @@ namespace Breach {
   // Lets the bot lay rungs (color bridges) for the next round when it has nothing to fire.
   public const float SetupWeight=3,LastAttackCost=4,CycleBonus=1;
   static float Setup(Battle v){float s=0;for(int lane=0;lane<3;lane++){if(v.Health[1,lane]>0&&v.Health[0,v.Route(1,lane).End]>0)s++;if(v.Health[0,lane]>0&&v.Health[1,v.Route(0,lane).End]>0)s--;}return s;}
-  public bool ChooseBot(out int index,out int target){
-   index=-1;target=0;if(Actor!=1||Phase>=2||Winner!=-1)return false;
+  public bool ChooseBot(out int index,out int target){bool ignored;return ChooseBotCore(out index,out target,false,out ignored);}
+  public bool ChooseBot(out int index,out int target,out bool useInject){return ChooseBotCore(out index,out target,true,out useInject);}
+  bool ChooseBotCore(out int index,out int target,bool allowInject,out bool useInject){
+   index=-1;target=0;useInject=false;if(Actor!=1||Phase>=2||Winner!=-1)return false;
    float before=BotValue(-1,0),best=0;bool clogged=Hands[1].Count>=4&&!Hands[1].Any(h=>h==Card.Inject||h==Card.ZeroDay);var choices=new List<int[]>();
    for(int i=0;i<Hands[1].Count;i++){
-    Card card=Hands[1][i];int count=card==Card.Reroute?18:(card==Card.Buffer||card==Card.Overflow?1:3);
-    for(int t=0;t<count;t++){
-     if(!CanPlay(1,i,t))continue;float score;
-     if(card==Card.Buffer||card==Card.Overflow){
-      int slots=Math.Max(0,5-(Hands[1].Count-1));
-      int gain=Math.Min(slots,card==Card.Buffer?2:4)-1;
-      score=gain>0?gain*(card==Card.Buffer?2.5f:1.5f):-.5f;
-     }else{
-      score=BotValue(i,t)-before-(Cards.Enhanced(card)?.65f:.2f);
-      if(card==Card.Reroute){var v=BotView();float s0=Setup(v);v.Play(1,i,t);score+=SetupWeight*(Setup(v)-s0);}
-      // a hand clogged with route/wall cards can never draw an attack card again: spend a harmless one to make room
-      if(clogged&&(card==Card.Reroute||card==Card.Firewall)&&score>=-.66f)score+=CycleBonus;
-      // keep the last attack card for a later round unless it pays for itself now
-      if((card==Card.Inject||card==Card.ZeroDay)&&Hands[1].Count(h=>h==Card.Inject||h==Card.ZeroDay)==1)score-=LastAttackCost;
+    Card original=Hands[1][i];int modes=allowInject&&original!=Card.Inject?2:1;
+    for(int m=0;m<modes;m++){
+     bool inject=m==1;Card card=inject?Card.Inject:original;int count=card==Card.Reroute?18:(card==Card.Buffer||card==Card.Overflow?1:3);
+     for(int t=0;t<count;t++){
+      if(!CanPlay(1,i,t,inject))continue;float score;
+      if(card==Card.Buffer||card==Card.Overflow){
+       int slots=Math.Max(0,5-(Hands[1].Count-1));
+       int gain=Math.Min(slots,card==Card.Buffer?2:4)-1;
+       score=gain>0?gain*(card==Card.Buffer?2.5f:1.5f):-.5f;
+      }else{
+       score=BotValue(i,t,inject)-before-(Cards.Enhanced(card)?.65f:.2f);
+       if(card==Card.Reroute){var v=BotView();float s0=Setup(v);v.Play(1,i,t,inject);score+=SetupWeight*(Setup(v)-s0);}
+       // Keep the old hand-clog incentive for the unique-effect route/wall choices only.
+       if(!inject&&clogged&&(card==Card.Reroute||card==Card.Firewall)&&score>=-.66f)score+=CycleBonus;
+       // Preserve a final ZERO-DAY for its piercing effect; basic Inject conversions remain freely available.
+       if(!inject&&card==Card.ZeroDay&&Hands[1].Count(h=>h==Card.ZeroDay)==1)score-=LastAttackCost;
+      }
+      if(score>best+.001f){best=score;choices.Clear();choices.Add(new[]{i,t,inject?1:0});}
+      else if(score>0&&Math.Abs(score-best)<.001f)choices.Add(new[]{i,t,inject?1:0});
      }
-     if(score>best+.001f){best=score;choices.Clear();choices.Add(new[]{i,t});}
-     else if(score>0&&Math.Abs(score-best)<.001f)choices.Add(new[]{i,t});
     }
    }
-   if(choices.Count==0)return false;var pick=choices[Next(choices.Count)];index=pick[0];target=pick[1];return true;
+   if(choices.Count==0)return false;var pick=choices[Next(choices.Count)];index=pick[0];target=pick[1];useInject=pick[2]!=0;return true;
   }
  }
 }

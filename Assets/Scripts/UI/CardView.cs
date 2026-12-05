@@ -1,13 +1,15 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TMPro;
 namespace Breach.UI {
  public sealed class CardView:MonoBehaviour,IPointerEnterHandler,IPointerExitHandler,IPointerClickHandler,IBeginDragHandler,IDragHandler,IEndDragHandler {
-  public Card card;[System.NonSerialized]public BattleController controller;[System.NonSerialized]public int index;bool dragging;Vector2 grabLocal;PointerEventData pointer;int previewTarget=-1;float lift=1,over;
+  public Card card;[System.NonSerialized]public BattleController controller;[System.NonSerialized]public int index;bool dragging;Vector2 grabLocal;PointerEventData pointer;int previewTarget=-1;float lift=1,over;GameObject injectBadge;
+  public void SetInjectEffect(bool enabled){if(enabled&&card!=Card.Inject&&!injectBadge){var badge=Ui.Rect("기본 코드 주입 배지",transform,68,8,50,15);var bg=badge.gameObject.AddComponent<Image>();bg.color=new Color(.015f,.12f,.16f,.96f);bg.raycastTarget=false;var label=Ui.Text("주입 모드",badge,0,0,50,15,"INJECT",controller?controller.font:null,7,Ui.Cyan);label.alignment=TextAlignmentOptions.Center;label.textWrappingMode=TextWrappingModes.NoWrap;injectBadge=badge.gameObject;}if(injectBadge)injectBadge.SetActive(enabled&&card!=Card.Inject);}
   public void OnPointerEnter(PointerEventData e){if(controller&&!dragging)controller.Hover(index);}
   public void OnPointerExit(PointerEventData e){if(controller&&!dragging)controller.Hover(-1);}
-  // Week 12 item 4 (04_zoom.js "keyword", 2nd review 11-26): one click does nothing (no card lock); double-click or right-click zooms.
-  public void OnPointerClick(PointerEventData e){if(!controller||dragging)return;if(e.button==PointerEventData.InputButton.Right||e.button==PointerEventData.InputButton.Left&&e.clickCount>=2)controller.OpenZoom(index);}
+  // Right-click switches between the card's own effect and basic code injection; double-click still opens its details.
+  public void OnPointerClick(PointerEventData e){if(!controller||dragging)return;if(e.button==PointerEventData.InputButton.Right){controller.ToggleInjectMode(index);return;}if(e.button==PointerEventData.InputButton.Left&&e.clickCount>=2)controller.OpenZoom(index);}
   public void OnBeginDrag(PointerEventData e){if(e.button!=PointerEventData.InputButton.Left||!controller||!controller.CanInput)return;RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform,e.position,e.pressEventCamera,out grabLocal);lift=transform.localScale.x;over=0;dragging=true;controller.BeginDrag(this);OnDrag(e);}
   public void OnDrag(PointerEventData e){if(!dragging)return;pointer=e;Place();int target=controller.AmmoDropTarget(e.position);if(target!=previewTarget){previewTarget=target;if(target>=0)controller.Preview(target,false);else controller.ClearPreview();}}
   // Week 12 item 8 (08_drag.js "small"): over the board the card shrinks to .6x (scale 1 - .4 over); week 13 (05_drop.js mkMix: card a .75) opacity 1 - .25 over (was 40%);

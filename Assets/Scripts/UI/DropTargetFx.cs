@@ -46,7 +46,7 @@ namespace Breach.UI {
    if (!host || !under) return;
    var card = host.DraggedView; int index = host.DragIndex; var st = host.State;
    bool on = card && st != null && index >= 0 && index < st.Hands[0].Count && host.game.activeSelf;
-   Card kind = on ? st.Hands[0][index] : Card.Buffer;
+   Card kind = on ? host.EffectiveCardAt(index) : Card.Buffer;
    // 11-28 사용자 "방화벽 카드도 들면 공격 카드 든것처럼 연출있으면 좋겠음": 방화벽도 채널 기둥 구멍·회로선, 올리면 차단선과 양쪽 서버 문 자리
    bool wall = kind == Card.Firewall, attack = kind == Card.Inject || kind == Card.ZeroDay, rung = kind == Card.Reroute;
    if (!on || !(attack || rung || wall)) { Hide(); lastCard = null; return; }
@@ -65,10 +65,10 @@ namespace Breach.UI {
    Rect cardRect = StageRect((RectTransform)card.transform);
    // targets (same geometry as Drop / AmmoDropTarget)
    targets.Clear();
-   if (attack) for (int i = 0; i < 3; i++) { float cx = BattleController.LaneX[i]; targets.Add(new Target { i = i, attack = true, legal = st.CanPlay(0, index, i), hole = new Rect(cx - 34, 175, 68, 640), center = new Vector2(cx, ServerY) }); }
-   else if (wall) for (int i = 0; i < 3; i++) { float cx = BattleController.LaneX[i]; targets.Add(new Target { i = i, wall = true, legal = st.CanPlay(0, index, i), hole = new Rect(cx - 34, 175, 68, 640), center = new Vector2(cx, 487), a = CombatPresentation.FirewallPoint(1, i), b = CombatPresentation.FirewallPoint(0, i) }); }
+   if (attack) for (int i = 0; i < 3; i++) { float cx = BattleController.LaneX[i]; targets.Add(new Target { i = i, attack = true, legal = host.CanPlayEffectiveHandCard(index, i), hole = new Rect(cx - 34, 175, 68, 640), center = new Vector2(cx, ServerY) }); }
+   else if (wall) for (int i = 0; i < 3; i++) { float cx = BattleController.LaneX[i]; targets.Add(new Target { i = i, wall = true, legal = host.CanPlayEffectiveHandCard(index, i), hole = new Rect(cx - 34, 175, 68, 640), center = new Vector2(cx, 487), a = CombatPresentation.FirewallPoint(1, i), b = CombatPresentation.FirewallPoint(0, i) }); }
    else for (int s = 0; s < 6; s++) {
-    float x = BattleController.LaneX[s % 2], y = BattleController.RowY[s / 2]; bool legal = st.CanPlay(0, index, s);
+    float x = BattleController.LaneX[s % 2], y = BattleController.RowY[s / 2]; bool legal = host.CanPlayEffectiveHandCard(index, s);
     targets.Add(new Target { i = s, legal = legal, remove = legal && st.Rungs[s / 2] == s % 2, hole = new Rect(x + 10, y - 42, 260, 84), center = new Vector2(x + 140, y), a = new Vector2(x, y), b = new Vector2(BattleController.LaneX[s % 2 + 1], y) });
    }
    int hover = -1;

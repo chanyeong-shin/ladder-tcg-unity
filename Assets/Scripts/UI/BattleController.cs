@@ -47,6 +47,7 @@ namespace Breach.UI
         public float HoldFactor { get { return holding ? HoldSpeed : 1; } }
         public float PlaybackSpeed { get { return skipping ? SkipSpeed : animationSpeed * HoldFactor; } }
         readonly List<CardView> cards = new List<CardView>(); readonly List<string> log = new List<string>();
+        readonly List<bool> handInjectModes = new List<bool>(); readonly List<int> undoModeIndices = new List<int>();
         int[,] publicPower = new int[2, 3]; int[] publicRungs = { -1, -1, -1 }; int[] publicOwners = { -1, -1, -1 }; int[] publicRiders = { -1, -1, -1 }; int publicSecrets, publicHandCount; readonly List<string> deferredLog = new List<string>(); readonly List<Secret> deferredEffects = new List<Secret>();
         public static readonly float[] LaneX = { 702, 982, 1262 }; public static readonly float[] RowY = { 364, 497, 630 };
         void Start()
@@ -102,7 +103,7 @@ namespace Breach.UI
             beginning = false; busy = false; dragging = false; fromDrop = false; skipping = false; selected = -1; hover = -1;
             if (dragged) Destroy(dragged.gameObject); dragged = null;
             visibleHandLimit = visibleEnemyLimit = int.MaxValue;
-            State = null; game.SetActive(false); result.SetActive(false); logPanel.SetActive(false);
+            State = null; handInjectModes.Clear(); undoModeIndices.Clear(); game.SetActive(false); result.SetActive(false); logPanel.SetActive(false);
             if (EventSystem.current) EventSystem.current.SetSelectedGameObject(null);
             sequences.ShowTitle();
         }
@@ -110,7 +111,7 @@ namespace Breach.UI
         {
             StopAllEffects(); beginning = true; busy = true;
             title.SetActive(false); result.SetActive(false); game.SetActive(false);
-            State = new Battle((uint)Environment.TickCount); log.Clear(); deferredLog.Clear(); deferredEffects.Clear(); if (feedback) feedback.ResetTurns();
+            State = new Battle((uint)Environment.TickCount); handInjectModes.Clear(); undoModeIndices.Clear(); log.Clear(); deferredLog.Clear(); deferredEffects.Clear(); if (feedback) feedback.ResetTurns();
             selected = -1; logPanel.SetActive(false); CapturePublic();
             visibleHandLimit = visibleEnemyLimit = 0;
             game.SetActive(true);
@@ -202,18 +203,37 @@ namespace Breach.UI
         void BuildHand(int visibleLimit = int.MaxValue)
         {
             if (dragging) return;
+            SyncHandInjectModes();
             visibleLimit = Mathf.Min(visibleLimit, visibleHandLimit);
             if (handTween != null) StopCoroutine(handTween);
             Clear(hand); cards.Clear();
             for (int i = 0; i < Mathf.Min(State.Hands[0].Count, visibleLimit); i++)
             {
                 var view = Instantiate(cardPrefabs[(int)State.Hands[0][i]], hand);
-                view.gameObject.SetActive(true); view.controller = this; view.index = i; cards.Add(view);
+                view.gameObject.SetActive(true); view.controller = this; view.index = i; view.SetInjectEffect(handInjectModes[i]); cards.Add(view);
             }
             LayoutHand(-1, true);
         }
+        void SyncHandInjectModes()
+        {
+            int count = State == null ? 0 : State.Hands[0].Count;
+            while (handInjectModes.Count > count) handInjectModes.RemoveAt(handInjectModes.Count - 1);
+            while (handInjectModes.Count < count) handInjectModes.Add(false);
+        }
+        bool UsesInjectMode(int index) { return index >= 0 && index < handInjectModes.Count && handInjectModes[index]; }
+        public Card EffectiveCardAt(int index) { return State == null || index < 0 || index >= State.Hands[0].Count ? Card.Inject : UsesInjectMode(index) ? Card.Inject : State.Hands[0][index]; }
+        bool CanPlayHandCard(int index, int target) { return CanPlayEffectiveHandCard(index, target); }
+        public bool CanPlayEffectiveHandCard(int index, int target) { return State != null && State.CanPlay(0, index, target, UsesInjectMode(index)); }
+        public void ToggleInjectMode(int index)
+        {
+            if (!CanInput || index < 0 || index >= State.Hands[0].Count || State.Hands[0][index] == Card.Inject) return;
+            SyncHandInjectModes(); handInjectModes[index] = !handInjectModes[index];
+            if (index < cards.Count && cards[index]) cards[index].SetInjectEffect(handInjectModes[index]);
+            if (selected == index) { ClearPreview(); RefreshTargets(); }
+            statusLabel.text = handInjectModes[index] ? "기본 코드 주입 선택 · 우클릭하면 고유 효과로 돌아갑니다" : "고유 효과 선택 · 우클릭하면 기본 코드 주입으로 바뀝니다";
+        }
         public void Hover(int index) { if (!CanInput || dragging || selected >= 0 || (zoom && zoom.IsOpen)) return; LayoutHand(index); }
-        // Week 12 item 4: zoom (double-click / right-click a hand card). Allowed whenever the battle screen shows, not while dragging or choosing a bridge color.
+        // Week 12 item 4: double-click opens hand-card details; hand right-click is reserved for effect switching. Allowed while battle is shown, except during drag / bridge selection.
         public void OpenZoom(int index) { if (State == null || !game.activeSelf || result.activeSelf || dragging || bridge || index < 0 || index >= cards.Count || !cards[index] || zoom.IsOpen) return; zoom.Open(index, cards[index].card); }
         public void ZoomClosed() { LayoutHand(-1, true); }
         public IReadOnlyList<CardView> HandViews { get { return cards; } }
@@ -225,7 +245,7 @@ namespace Breach.UI
         public static Rect HandRect(int n, int hovered, int i) { float total = n * 126 + (n - 1) * 12 + (hovered >= 0 ? 75.6f : 0), x = 982 - total / 2; for (int k = 0; k < i; k++) x += 126 * (k == hovered ? 1.6f : 1) + 12; float s = i == hovered ? 1.6f : 1; return new Rect(x, 1064 - 201.6f * s, 126 * s, 201.6f * s); }
         public static readonly Rect BoardRect = new Rect(582, 129, 800, 716), SocketDropRect = new Rect(173, 347, 332, 322);
         public bool OverBoard(Vector2 screen) { Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; return BoardRect.Contains(p); }
-        bool DrawLocked(int index) { return State != null && index >= 0 && index < State.Hands[0].Count && Battle.IsDraw(State.Hands[0][index]) && State.DrawUsed && State.Actor == 0; }
+        bool DrawLocked(int index) { return State != null && index >= 0 && index < State.Hands[0].Count && Battle.IsDraw(EffectiveCardAt(index)) && State.DrawUsed && State.Actor == 0; }
         public void LayoutHand(int index, bool instant = false) { hover = index; if (handTween != null) StopCoroutine(handTween); handTween = StartCoroutine(HandMotion(index, instant)); }
         IEnumerator HandMotion(int index, bool instant)
         {
@@ -249,20 +269,20 @@ namespace Breach.UI
         public Vector2 DragStagePoint { get { Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, dragScreenSet ? dragScreen : (Vector2)Input.mousePosition, null, out p); p.y = -p.y; return p; } }
         bool DropFxOwns(Card card) { return dragging && (card == Card.Inject || card == Card.ZeroDay || card == Card.Reroute || card == Card.Firewall); } // 11-28 사용자 "방화벽 카드도 들면 공격 카드 든것처럼 연출있으면 좋겠음"
         // ------------------------------------------------------------------------------------------------------------------------
-        public int AmmoDropTarget(Vector2 screen) { dragScreen = screen; dragScreenSet = true; if (!dragging || selected < 0 || selected >= State.Hands[0].Count) return -1; Card card = State.Hands[0][selected]; if (card != Card.Inject && card != Card.ZeroDay) return -1; Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; if (p.y < 231 || p.y > 832) return -1; int lane = Enumerable.Range(0, 3).OrderBy(i => Mathf.Abs(p.x - LaneX[i])).First(); float width = p.y >= 722 ? 50 : 28; return Mathf.Abs(p.x - LaneX[lane]) <= width && State.CanPlay(0, selected, lane) ? lane : -1; }
+        public int AmmoDropTarget(Vector2 screen) { dragScreen = screen; dragScreenSet = true; if (!dragging || selected < 0 || selected >= State.Hands[0].Count) return -1; Card card = EffectiveCardAt(selected); if (card != Card.Inject && card != Card.ZeroDay) return -1; Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; if (p.y < 231 || p.y > 832) return -1; int lane = Enumerable.Range(0, 3).OrderBy(i => Mathf.Abs(p.x - LaneX[i])).First(); float width = p.y >= 722 ? 50 : 28; return Mathf.Abs(p.x - LaneX[lane]) <= width && CanPlayHandCard(selected, lane) ? lane : -1; }
         public void Drop(Vector2 screen)
         {
             if (!dragging) return; Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; int ammoTarget = AmmoDropTarget(screen); dragging = false; var v = dragged; dragged = null; if (v) { var rect = (RectTransform)v.transform; playOrigin = new Vector2(rect.anchoredPosition.x, -rect.anchoredPosition.y); playSize = Vector2.Scale(rect.sizeDelta, new Vector2(rect.localScale.x, rect.localScale.y)); }
             int index = selected; int target = -1; bool rung = false;
             if (CanInput && index >= 0 && index < State.Hands[0].Count)
             {
-                Card c = State.Hands[0][index];
+                Card c = EffectiveCardAt(index);
                 if (DrawLocked(index) && (BoardRect.Contains(p) || SocketDropRect.Contains(p))) { selected = -1; StartCoroutine(RejectCard(v, index)); return; }
                 if (c == Card.Reroute) { rung = true; for (int t = 0; t < 6; t++) if (new Rect(LaneX[t % 2] + 10, RowY[t / 2] - 42, 260, 84).Contains(p)) { target = t; break; } }
                 else if (c == Card.Buffer || c == Card.Overflow) { if (new Rect(582, 129, 800, 716).Contains(p) || new Rect(173, 347, 332, 322).Contains(p)) target = 0; }
                 else if (c == Card.Inject || c == Card.ZeroDay) target = ammoTarget; else if (new Rect(582, 129, 800, 716).Contains(p)) target = Enumerable.Range(0, 3).OrderBy(i => Mathf.Abs(p.x - LaneX[i])).First();
             }
-            if (target >= 0 && State.CanPlay(0, index, target)) { fromDrop = true; if (v) { v.gameObject.SetActive(false); Destroy(v.gameObject); } Use(target, rung); return; }
+            if (target >= 0 && CanPlayHandCard(index, target)) { fromDrop = true; if (v) { v.gameObject.SetActive(false); Destroy(v.gameObject); } Use(target, rung); return; }
             selected = -1; StartCoroutine(ReturnCard(v));
         }
         // 12_drawlimit.js snap: the card returns from where it was dropped in .5 s (outQ) with a sideways shake for the first .15 s
@@ -286,34 +306,34 @@ namespace Breach.UI
         IEnumerator ReturnCard(CardView view) { busy = true; hold.Hide(); ClearPreview(); RefreshTargets(); if (view) view.transform.SetParent(hand, false); LayoutHand(-1); yield return new WaitForSecondsRealtime(.18f); busy = false; fromDrop = false; Render(); statusLabel.text = "배치 취소 · 손패로 돌아왔습니다."; }
         public void RefreshTargets()
         {
-            bool input = CanInput; endButton.interactable = input; undoButton.interactable = input && State.CanUndo && pendingFx == 0; if (hints) Clear(hints); bool selectedCard = input && selected >= 0 && selected < State.Hands[0].Count; Card card = selectedCard ? State.Hands[0][selected] : Card.Inject;
+            bool input = CanInput; endButton.interactable = input; undoButton.interactable = input && State.CanUndo && pendingFx == 0; if (hints) Clear(hints); bool selectedCard = input && selected >= 0 && selected < State.Hands[0].Count; Card card = selectedCard ? EffectiveCardAt(selected) : Card.Inject;
             // A rung card targets rung slots only; channel targets would otherwise catch hover/drop over the vertical lines.
-            for (int i = 0; i < laneTargets.Length; i++) { laneTargets[i].gameObject.SetActive(!(selectedCard && card == Card.Reroute)); laneTargets[i].interactable = selectedCard && card != Card.Reroute && State.CanPlay(0, selected, i); laneTargets[i].transition = Selectable.Transition.None; laneTargets[i].targetGraphic.color = Color.clear; }
-            for (int i = 0; i < rungTargets.Length; i++) { bool active = selectedCard && card == Card.Reroute; rungTargets[i].gameObject.SetActive(active); rungTargets[i].interactable = active && State.CanPlay(0, selected, i); rungTargets[i].transition = Selectable.Transition.None; rungTargets[i].targetGraphic.color = Color.clear; }
+            for (int i = 0; i < laneTargets.Length; i++) { laneTargets[i].gameObject.SetActive(!(selectedCard && card == Card.Reroute)); laneTargets[i].interactable = selectedCard && card != Card.Reroute && CanPlayHandCard(selected, i); laneTargets[i].transition = Selectable.Transition.None; laneTargets[i].targetGraphic.color = Color.clear; }
+            for (int i = 0; i < rungTargets.Length; i++) { bool active = selectedCard && card == Card.Reroute; rungTargets[i].gameObject.SetActive(active); rungTargets[i].interactable = active && CanPlayHandCard(selected, i); rungTargets[i].transition = Selectable.Transition.None; rungTargets[i].targetGraphic.color = Color.clear; }
             if (socketTarget) socketTarget.gameObject.SetActive(selectedCard && (card == Card.Buffer || card == Card.Overflow)); if (!selectedCard || !hints) return;
             // week 13: while an attack / rung card is dragged DropTargetFx replaces these hints (the server flare and the faint gold rung lines)
             if (DropFxOwns(card)) return;
-            if (card == Card.Reroute) { for (int t = 0; t < 6; t++) if (State.CanPlay(0, selected, t)) Ui.Line("합법 회선 자리", hints, new Vector2(LaneX[t % 2] + 12, RowY[t / 2]), new Vector2(LaneX[t % 2 + 1] - 12, RowY[t / 2]), new Color(1, .8f, .2f, .55f), 2); }
+            if (card == Card.Reroute) { for (int t = 0; t < 6; t++) if (CanPlayHandCard(selected, t)) Ui.Line("합법 회선 자리", hints, new Vector2(LaneX[t % 2] + 12, RowY[t / 2]), new Vector2(LaneX[t % 2 + 1] - 12, RowY[t / 2]), new Color(1, .8f, .2f, .55f), 2); }
             else if (card == Card.Buffer || card == Card.Overflow) Ui.Box("소켓에 사용", hints, 223, 381, 228, 236, Ui.Cyan, false, 2);
-            else for (int lane = 0; lane < 3; lane++) if (State.CanPlay(0, selected, lane)) { if (card == Card.Firewall) Ui.Box("차단할 채널", hints, LaneX[lane] - 14, 477, 28, 40, Ui.Gold, false, 2); else { // HTML tab 4 targets(): r 18 at y 720, fill rgba(56,217,255,.12), stroke #7fe9ff 3, stroke-opacity .55+.45|sin(4u+i)|
+            else for (int lane = 0; lane < 3; lane++) if (CanPlayHandCard(selected, lane)) { if (card == Card.Firewall) Ui.Box("차단할 채널", hints, LaneX[lane] - 14, 477, 28, 40, Ui.Gold, false, 2); else { // HTML tab 4 targets(): r 18 at y 720, fill rgba(56,217,255,.12), stroke #7fe9ff 3, stroke-opacity .55+.45|sin(4u+i)|
                     // user 11-22: "서버에서 가로 빛번짐 효과" — the attack bloom sits on the server and blinks
                     var bloom = CombatPresentation.Flare(hints, "장전할 서버 빛번짐", new Vector2(LaneX[lane], 777), Ui.Cyan, .9f); bloom.gameObject.AddComponent<RingPulse>().Phase = lane; } }
         }
         public void Preview(int target, bool rung)
         {
-            if (State == null || busy) return; ClearPreview(); if (selected >= 0 && selected < State.Hands[0].Count) { Card card = State.Hands[0][selected]; if ((card == Card.Reroute) != rung) return; if (card == Card.Buffer || card == Card.Overflow) return; if (!State.CanPlay(0, selected, target)) return; if (card == Card.Firewall) { if (!dragging) Ui.Line("차단 채널 미리보기", paths, new Vector2(LaneX[target], 231), new Vector2(LaneX[target], 763), Ui.Gold, 3); return; } }
+            if (State == null || busy) return; ClearPreview(); if (selected >= 0 && selected < State.Hands[0].Count) { Card card = EffectiveCardAt(selected); if ((card == Card.Reroute) != rung) return; if (card == Card.Buffer || card == Card.Overflow) return; if (!CanPlayHandCard(selected, target)) return; if (card == Card.Firewall) { if (!dragging) Ui.Line("차단 채널 미리보기", paths, new Vector2(LaneX[target], 231), new Vector2(LaneX[target], 763), Ui.Gold, 3); return; } }
             else if (rung) return;
             // week 13: dragging onto the existing rung removes it; DropTargetFx blinks that rung red, so no gold "place" line there
             if (rung && dragging && target >= 0 && target < 6 && State.Rungs[target / 2] >= 0) return;
-            if (rung) { if (selected >= 0 && State.CanPlay(0, selected, target)) Ui.Line("배치 미리보기", paths, new Vector2(LaneX[target % 2], RowY[target / 2]), new Vector2(LaneX[target % 2 + 1], RowY[target / 2]), Ui.Gold, 5); return; }
+            if (rung) { if (selected >= 0 && CanPlayHandCard(selected, target)) Ui.Line("배치 미리보기", paths, new Vector2(LaneX[target % 2], RowY[target / 2]), new Vector2(LaneX[target % 2 + 1], RowY[target / 2]), Ui.Gold, 5); return; }
             var p = State.Route(0, target); var points = Points(p); for (int i = 1; i < points.Count; i++) Ui.Line("공개 경로", paths, points[i - 1], points[i], new Color(1, .8f, .2f, .65f), 3);
             if (CanInput) statusLabel.text = "CH " + (target + 1) + " → 상대 CH " + (p.End + 1) + " · 공개된 경로 기준";
         }
         public void ClearPreview() { Clear(paths); }
         public void PreviewServer(int owner, int channel) { if (State == null || busy) return; int amount = owner == 1 && HideEnemyActions ? publicPower[owner, channel] : State.Power[owner, channel]; if (amount <= 0) return; ClearPreview(); var packet = State.Route(owner, channel); var points = Points(packet); for (int i = 1; i < points.Count; i++) Ui.Line("장전 패킷 경로", paths, points[i - 1], points[i], Ui.Gold, 3); }
-        public void Use(int target, bool rung) { if (!CanInput || selected < 0 || selected >= State.Hands[0].Count) return; if ((State.Hands[0][selected] == Card.Reroute) != rung) return;
+        public void Use(int target, bool rung) { if (!CanInput || selected < 0 || selected >= State.Hands[0].Count) return; if ((EffectiveCardAt(selected) == Card.Reroute) != rung) return;
             bool chosen = bridgeChosen; bridgeChosen = false;
-            if (!chosen && rung && target < 6 && State.Rungs[target / 2] == -1 && State.CanPlay(0, selected, target)) { OpenBridge(target); return; } if (!State.CanPlay(0, selected, target)) { statusLabel.text = "이 위치에는 사용할 수 없습니다."; return; } int i = selected; if (!fromDrop && i < cards.Count && cards[i]) { var r = (RectTransform)cards[i].transform; playOrigin = new Vector2(r.anchoredPosition.x, -r.anchoredPosition.y); playSize = r.sizeDelta * r.localScale.x; } fromDrop = false; selected = -1; ClearPreview(); StartCoroutine(Play(0, i, target)); }
+            if (!chosen && rung && target < 6 && State.Rungs[target / 2] == -1 && CanPlayHandCard(selected, target)) { OpenBridge(target); return; } if (!CanPlayHandCard(selected, target)) { statusLabel.text = "이 위치에는 사용할 수 없습니다."; return; } int i = selected; if (!fromDrop && i < cards.Count && cards[i]) { var r = (RectTransform)cards[i].transform; playOrigin = new Vector2(r.anchoredPosition.x, -r.anchoredPosition.y); playSize = r.sizeDelta * r.localScale.x; } fromDrop = false; selected = -1; ClearPreview(); StartCoroutine(Play(0, i, target)); }
         // Color bridge B: the dropped rung waits as a gold line with three dots; a dot decides who rides it.
         void OpenBridge(int slot)
         {
@@ -326,15 +346,22 @@ namespace Breach.UI
                 () => { bridge = null; selected = -1; fromDrop = false; hold.Hide(); ClearPreview(); Render(); LayoutHand(-1); statusLabel.text = "배치 취소 · 카드를 손패로 돌렸습니다."; });
             RefreshTargets();
         }
-        IEnumerator Play(int owner, int index, int target)
+        IEnumerator Play(int owner, int index, int target, bool botUsesInject = false)
         {
             Card card = State.Hands[owner][index];
+            bool useInject = owner == 0 ? UsesInjectMode(index) : botUsesInject; Card effectCard = useInject ? Card.Inject : card;
             int mineBefore = State.Hands[0].Count - (owner == 0 ? 1 : 0);
             int enemyBefore = State.Hands[1].Count - (owner == 1 ? 1 : 0);
             int logMark = log.Count;
-            if (!State.Play(owner, index, target)) yield break;
-            Replay.Action(State, owner, card, target, owner == 0 ? "나 · " + Cards.Names[(int)card] : "상대 · " + Cards.Names[(int)card] + (Cards.Enhanced(card) ? " (발동 때 적용)" : ""));
-            int lost = owner == 0 ? Mathf.Max(0, (card == Card.Buffer ? 2 : card == Card.Overflow ? 4 : 0) - (State.Hands[0].Count - mineBefore)) : 0;
+            if (!State.Play(owner, index, target, useInject)) yield break;
+            if (owner == 0)
+            {
+                if (index < handInjectModes.Count) handInjectModes.RemoveAt(index);
+                if (State.UndoSteps == 0) undoModeIndices.Clear(); else undoModeIndices.Add(index);
+            }
+            SyncHandInjectModes();
+            Replay.Action(State, owner, effectCard, target, owner == 0 ? "나 · " + Cards.Names[(int)effectCard] : "상대 · " + Cards.Names[(int)effectCard] + (Cards.Enhanced(effectCard) ? " (발동 때 적용)" : ""));
+            int lost = owner == 0 ? Mathf.Max(0, (effectCard == Card.Buffer ? 2 : effectCard == Card.Overflow ? 4 : 0) - (State.Hands[0].Count - mineBefore)) : 0;
             if (owner == 0) { if (State.UndoSteps == 0) undoLogMarks.Clear(); else undoLogMarks.Add(logMark); }
             bool enemyAttack = owner == 1; // all bot actions are shown as they are taken (user 11-22)
             busy = true; HoldDraws(mineBefore, enemyBefore); BuildHand(mineBefore); RefreshTargets();
@@ -349,26 +376,26 @@ namespace Breach.UI
             feedback.speed = animationSpeed;
             if (owner == 0)
             {
-                bool released = false; pendingFx++; bool connected = card != Card.Reroute || State.Rungs[Battle.Slot(target) / 2] >= 0;
-                StartCoroutine(Finish(card, target, connected, playOrigin, playSize, mineBefore, enemyBefore, lost, () => released = true));
+                bool released = false; pendingFx++; bool connected = effectCard != Card.Reroute || State.Rungs[Battle.Slot(target) / 2] >= 0;
+                StartCoroutine(Finish(card, effectCard, target, connected, playOrigin, playSize, mineBefore, enemyBefore, lost, () => released = true));
                 while (!released) yield return null;
                 busy = false; RefreshTargets(); yield break;
             }
             yield return feedback.Play(card, owner, enemyOrigin, enemySize, null, target);
-            string enemyEntry = "상대 · " + Cards.Names[(int)card] + (Cards.Enhanced(card) ? " (발동 때 적용)" : "");
+            string enemyEntry = "상대 · " + Cards.Names[(int)effectCard] + (Cards.Enhanced(effectCard) ? " (발동 때 적용)" : "");
             if (enemyAttack)
             {
                 // Attack-turn actions become public at end of action anyway (spec 7-2), so each one is shown
                 // as it is taken. Security cards show only that one was set (spec 6.3).
                 Note(enemyEntry); CapturePublic(); Render();
-                bool onBoard = !Cards.Enhanced(card) && card != Card.Buffer;
-                statusLabel.text = Cards.Enhanced(card) ? "상대 · " + Cards.Names[(int)card] + (card == Card.Overflow ? "" : " → CH " + (target + 1)) + " · 발동 때 적용" : card == Card.Inject ? "상대 · 코드 주입 → CH " + (target + 1) : card == Card.Reroute ? "상대 · 라우팅 변경 · " + (Battle.Slot(target) / 2 + 1) + "단 · " + (State.Rungs[Battle.Slot(target) / 2] >= 0 ? RiderName(State.RungRiders[Battle.Slot(target) / 2]) : "제거") : "상대 · 버퍼 적재";
-                if (onBoard) yield return feedback.Applied(card, owner, target, card != Card.Reroute || State.Rungs[Battle.Slot(target) / 2] >= 0);
+                bool onBoard = !Cards.Enhanced(effectCard) && effectCard != Card.Buffer;
+                statusLabel.text = Cards.Enhanced(effectCard) ? "상대 · " + Cards.Names[(int)effectCard] + (effectCard == Card.Overflow ? "" : " → CH " + (target + 1)) + " · 발동 때 적용" : effectCard == Card.Inject ? "상대 · 코드 주입 → CH " + (target + 1) : effectCard == Card.Reroute ? "상대 · 라우팅 변경 · " + (Battle.Slot(target) / 2 + 1) + "단 · " + (State.Rungs[Battle.Slot(target) / 2] >= 0 ? RiderName(State.RungRiders[Battle.Slot(target) / 2]) : "제거") : "상대 · 버퍼 적재";
+                if (onBoard) yield return feedback.Applied(effectCard, owner, target, effectCard != Card.Reroute || State.Rungs[Battle.Slot(target) / 2] >= 0);
             }
             else if (owner == 1)
             {
                 // Defense-turn actions stay secret until resolve (spec 7-3): only the card back movement is shown.
-                deferredLog.Add(enemyEntry); if (!Cards.Enhanced(card) && card != Card.Buffer) deferredEffects.Add(new Secret(owner, card, target));
+                deferredLog.Add(enemyEntry); if (!Cards.Enhanced(effectCard) && effectCard != Card.Buffer) deferredEffects.Add(new Secret(owner, effectCard, target));
                 Render(); statusLabel.text = "상대 방어 · 비공개 행동 " + deferredLog.Count + "건 [ 해결 때 공개 ]";
             }
             // Board effects remain concealed; visible hand counts follow removal then draw.
@@ -378,26 +405,26 @@ namespace Breach.UI
             busy = false; Render();
         }
         // My card after its scan (week 12 item 5): circuit, absorption, the dot to its target, the result and the draw, while input stays open.
-        IEnumerator Finish(Card card, int target, bool connected, Vector2 origin, Vector2 size, int mineBefore, int enemyBefore, int lost, Action released)
+        IEnumerator Finish(Card card, Card effectCard, int target, bool connected, Vector2 origin, Vector2 size, int mineBefore, int enemyBefore, int lost, Action released)
         {
             yield return feedback.Play(card, 0, origin, size, released, target);
             released();
-            Note("나 · " + Cards.Names[(int)card]); Render(false);
+            Note("나 · " + Cards.Names[(int)effectCard]); Render(false);
             // 11-27 사용자 "노란카드 쓴거 숨겨야 되서 낸다음 연출 없는건가? 난 내가 낸 노란카드는 연출 바로 나오면 좋겠는데": 내가 낸 강화 카드도 낸 순간 효과를 보여 준다
             // (판정은 그대로 동시 발동 때). 그래서 동시 발동의 공개 때는 내 카드 효과를 다시 틀지 않는다(아래 ResolveRound).
             // 11-28 사용자 "방화벽 현제 내면 잠깐 방화벽 생기는 연출이 있다가 바로 없어짐. 생기는 연출도 발동 페이지 때 나와야 하는거 아님?": 방화벽은 차단이 발동 때 적용되므로 문 생기는 연출도 발동 공개 때(아래 ResolveRound)
-            if (card != Card.Firewall) yield return feedback.Applied(card, 0, target, connected);
+            if (effectCard != Card.Firewall) yield return feedback.Applied(effectCard, 0, target, connected);
             while (dragging || bridge) yield return null;
             yield return DrawFeedback(mineBefore, enemyBefore, true, lost);
             pendingFx = Mathf.Max(0, pendingFx - 1); if (!busy) Render(false); else RefreshTargets();
         }
         public void EndTurn() { if (CanInput && !dragging) { selected = -1; ClearPreview(); StartCoroutine(Advance()); } }
-        IEnumerator Advance() { busy = true; RefreshTargets(); while (pendingFx > 0) yield return null; State.EndAction(); CapturePublic(); if (State.Phase == 2) yield return ResolveRound(); else yield return TurnFeedback(); busy = false; undoLogMarks.Clear(); Render(); yield return BotFlow(); }
+        IEnumerator Advance() { busy = true; RefreshTargets(); while (pendingFx > 0) yield return null; State.EndAction(); undoModeIndices.Clear(); CapturePublic(); if (State.Phase == 2) yield return ResolveRound(); else yield return TurnFeedback(); busy = false; undoLogMarks.Clear(); Render(); yield return BotFlow(); }
         IEnumerator BotFlow()
         {
             if (State == null || State.Actor != 1 || State.Winner != -1 || State.Phase >= 2) yield break; busy = true; Render(); yield return Wait(.55f);
-            int guard = 0, index, target; while (State.ChooseBot(out index, out target) && guard++ < 40) { yield return Play(1, index, target); busy = true; RefreshTargets(); yield return Wait(.2f); }
-            State.EndAction(); CapturePublic(); foreach (string entry in deferredLog) Note(entry); deferredLog.Clear(); yield return TurnFeedback(); foreach (var effect in deferredEffects) yield return feedback.Applied(effect.Card, effect.Owner, effect.Target, effect.Card != Card.Reroute || State.Rungs[Battle.Slot(effect.Target) / 2] >= 0); deferredEffects.Clear(); if (State.Phase == 2) yield return ResolveRound(false); busy = false; undoLogMarks.Clear(); Render(); if (State.Actor == 1 && State.Winner == -1) yield return BotFlow();
+            int guard = 0, index, target; bool useInject; while (State.ChooseBot(out index, out target, out useInject) && guard++ < 40) { yield return Play(1, index, target, useInject); busy = true; RefreshTargets(); yield return Wait(.2f); }
+            State.EndAction(); undoModeIndices.Clear(); CapturePublic(); foreach (string entry in deferredLog) Note(entry); deferredLog.Clear(); yield return TurnFeedback(); foreach (var effect in deferredEffects) yield return feedback.Applied(effect.Card, effect.Owner, effect.Target, effect.Card != Card.Reroute || State.Rungs[Battle.Slot(effect.Target) / 2] >= 0); deferredEffects.Clear(); if (State.Phase == 2) yield return ResolveRound(false); busy = false; undoLogMarks.Clear(); Render(); if (State.Actor == 1 && State.Winner == -1) yield return BotFlow();
         }
         IEnumerator ResolveRound(bool showTurn = true)
         {
@@ -436,6 +463,10 @@ namespace Breach.UI
         void Undo()
         {
             if (!CanInput || pendingFx > 0 || !State.Undo()) return;
+            int restoredIndex = undoModeIndices.Count > 0 ? undoModeIndices[undoModeIndices.Count - 1] : handInjectModes.Count;
+            if (undoModeIndices.Count > 0) undoModeIndices.RemoveAt(undoModeIndices.Count - 1);
+            if (handInjectModes.Count < State.Hands[0].Count) handInjectModes.Insert(Mathf.Clamp(restoredIndex, 0, handInjectModes.Count), false);
+            SyncHandInjectModes();
             Replay.UndoLast();
             if (undoLogMarks.Count > 0) { int mark = Mathf.Clamp(undoLogMarks[undoLogMarks.Count - 1], 0, log.Count); undoLogMarks.RemoveAt(undoLogMarks.Count - 1); log.RemoveRange(mark, log.Count - mark); }
             selected = -1; ClearPreview(); CapturePublic(); Render(); logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 16)));

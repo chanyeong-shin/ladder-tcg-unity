@@ -10,7 +10,7 @@ namespace Breach.UI {
  // out of the deck into a rotating row (center 340 x 544, sides .62 / .42), the right panel shows the center card's name, English name,
  // next-draw chance and "n장째 안 나옴". Rotate: click a side card, click left/right of the center, or the wheel (.18 s apart).
  // After 6 s without input it turns one step every 2.5 s. Close: Esc or right-click (.3 s), reopen: click the deck.
- // Chances are the current rule (fixed weights 10·5·3·1·1·1 / 21, Battle.Draw); the mockup's 'C' ceiling rule is undecided and not used.
+ // Chances are the current rule (fixed weights 0·5·3·1·1·1 / 11, Battle.Draw); Inject remains visible at 0% but is not drawn.
  // "n장째 안 나옴" and the history strip count Battle.Drawn[0] (cards that actually entered my hand).
  // Clock t = the mockup's: the deck click is t = .8 (its cursor walk 0-.8 is not drawn), dim .8-1.1, cards 1.0-1.7, info from 1.6.
  public sealed class DeckView : MonoBehaviour {
@@ -44,7 +44,7 @@ namespace Breach.UI {
    bands.FillRect(0, 0, 1920, 130 * .55f, dark); bands.Line(new Vector2(960, 130 * .55f), new Vector2(960, 130), 1920, dark, clear);
    bands.FillRect(0, 1080 - 200 * .55f, 1920, 200 * .55f, dark); bands.Line(new Vector2(960, 1080 - 200 * .55f), new Vector2(960, 880), 1920, dark, clear); bands.End();
    Base(layer, "제목", 80, 71, 1000, 40, Cyan, "내 드로우 덱 / DRAW DECK");
-   Base(layer, "설명", 80, 110, 1000, 22, Dim, "무한 덱 · 6종 · 오른쪽 숫자는 가운데 카드가 다음 한 장으로 나올 확률");
+   Base(layer, "설명", 80, 110, 1000, 22, Dim, "무한 덱 · 드로우 5종 · INJECT는 직접 나오지 않음 · 오른쪽은 다음 드로우 확률");
    Base(layer, "기록 제목", 80, 928, 600, 20, Dim, "최근 뽑은 카드 (오른쪽이 최신)");
    strip = Ui.Rect("최근 뽑은 카드", layer, 0, 0, 1920, 1080);
    // right panel 1240,300 560x360: fill .96, 1 px line, 18 px corner brackets (3 px cyan) 2 px outside
