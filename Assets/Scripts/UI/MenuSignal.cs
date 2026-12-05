@@ -47,6 +47,7 @@ namespace Breach.UI
         }
         public bool AtRest => !Distorting&&group.alpha==1&&rect.anchoredPosition==home&&System.Array.TrueForAll(ghosts,g=>!g.gameObject.activeSelf);
     }
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class MenuSignalNoise : MaskableGraphic
     {
         public float TimeValue=-1;

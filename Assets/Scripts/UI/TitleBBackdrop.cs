@@ -6,6 +6,7 @@ namespace Breach.UI
     // Title B, selected 2026-11-21: "새안 1 · 가장자리에서 경계로 덮기", glitch 보통, speed 1.
     // Line-for-line port of the SVG timeline in 조사_시안/2026-11-21_시안_11주차_연출모음.html (tab 1, mode "edge").
     // Coordinates are the SVG's 1280 x 720, y down. GlitchOnly draws the overlay group that sits above the logo.
+    [RequireComponent(typeof(CanvasRenderer))]
     public sealed class TitleBBackdrop : MaskableGraphic
     {
         public float TimeValue=5; public bool GlitchOnly;
