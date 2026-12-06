@@ -33,7 +33,7 @@ namespace Breach.UI
         public static string RiderName(int rider) { return rider < 0 ? "양쪽" : rider == 0 ? "나만" : "상대만"; }
         public static Color RiderColor(int rider) { return rider < 0 ? BridgeDots.All : rider == 0 ? BridgeDots.Me : BridgeDots.Enemy; }
         bool busy, dragging, skipping; public bool Dragging { get { return dragging; } } int selected = -1, hover = -1; CardView dragged;
-        public DeckView deck { get; private set; } public PauseMenu pause { get; private set; } public readonly ReplayLog Replay = new ReplayLog();
+        public DeckView deck { get; private set; } public PauseMenu pause { get; private set; }
         // ESC menu (09_settings.js flow): while it is open the battle waits (Time.timeScale 0 stops Wait/CardTransferFx/SocketFx; the presentations check Paused)
         public bool Paused { get { return pause && pause.IsOpen; } }
         public bool Covered { get { return (zoom && zoom.IsOpen) || (deck && deck.IsOpen) || Paused; } }
@@ -73,7 +73,7 @@ namespace Breach.UI
             if (zoom && zoom.IsOpen) { holding = false; if (Input.GetKeyDown(KeyCode.Escape)) zoom.Close(); return; }
             if (deck && deck.IsOpen) { holding = false; deck.HandleKeys(); return; }
             if (Paused) { holding = false; pause.HandleKeys(); return; }
-            if (result.activeSelf && sequences.ReplayOpen) { if (Input.GetKeyDown(KeyCode.Escape)) sequences.CloseReplay(); return; }
+            if (result.activeSelf && sequences.ResultLogOpen) { if (Input.GetKeyDown(KeyCode.Escape)) sequences.CloseResultLog(); return; }
             holding = (Input.GetMouseButton(0) && !EffectPicker.PointerOver || Input.GetKey(KeyCode.Space)) && State != null && (busy || pendingFx > 0 || ActivateFx.Running) && !dragging && game.activeSelf && !result.activeSelf; // 11-27 사용자 "내 턴에 배속이 안되는거 같은데": 입력이 열린 뒤 이어지는 내 카드 연출(pendingFx)에도 배속
             if (Input.GetKeyDown(KeyCode.Return) && result.activeSelf) { RequestBegin(); return; }
             if (Input.GetKeyDown(KeyCode.Escape) && result.activeSelf) { ReturnToTitle(); return; }
@@ -91,6 +91,7 @@ namespace Breach.UI
         void RequestBegin()
         {
             if (beginning || (!title.activeSelf && !result.activeSelf) || (title.activeSelf && titleScreen.ModalOpen)) return;
+            sequences.CloseResultLog();
             StopAllCoroutines(); handTween = null; StopAllEffects();
             beginning = true; busy = true; dragging = false; fromDrop = false; skipping = false;
             if (dragged) Destroy(dragged.gameObject); dragged = null;
@@ -99,6 +100,7 @@ namespace Breach.UI
         }
         public void ReturnToTitle()
         {
+            sequences.CloseResultLog();
             StopAllCoroutines(); handTween = null; StopAllEffects();
             beginning = false; busy = false; dragging = false; fromDrop = false; skipping = false; selected = -1; hover = -1;
             if (dragged) Destroy(dragged.gameObject); dragged = null;
@@ -115,7 +117,7 @@ namespace Breach.UI
             selected = -1; logPanel.SetActive(false); CapturePublic();
             visibleHandLimit = visibleEnemyLimit = 0;
             game.SetActive(true);
-            Note("접속 완료 · " + (State.Attacker == 0 ? "내" : "상대") + " 공격 턴"); undoLogMarks.Clear(); Replay.Clear(); Replay.Round(State, "접속 완료 · " + (State.Attacker == 0 ? "내" : "상대") + " 공격 턴");
+            Note("접속 완료 · " + (State.Attacker == 0 ? "내" : "상대") + " 공격 턴"); undoLogMarks.Clear();
             Render(); yield return DrawFeedback(0, 0); yield return TurnFeedback();
             busy = false; beginning = false; RefreshTargets(); yield return BotFlow();
         }
@@ -269,7 +271,8 @@ namespace Breach.UI
         public Vector2 DragStagePoint { get { Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, dragScreenSet ? dragScreen : (Vector2)Input.mousePosition, null, out p); p.y = -p.y; return p; } }
         bool DropFxOwns(Card card) { return dragging && (card == Card.Inject || card == Card.ZeroDay || card == Card.Reroute || card == Card.Firewall); } // 11-28 사용자 "방화벽 카드도 들면 공격 카드 든것처럼 연출있으면 좋겠음"
         // ------------------------------------------------------------------------------------------------------------------------
-        public int AmmoDropTarget(Vector2 screen) { dragScreen = screen; dragScreenSet = true; if (!dragging || selected < 0 || selected >= State.Hands[0].Count) return -1; Card card = EffectiveCardAt(selected); if (card != Card.Inject && card != Card.ZeroDay) return -1; Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; if (p.y < 231 || p.y > 832) return -1; int lane = Enumerable.Range(0, 3).OrderBy(i => Mathf.Abs(p.x - LaneX[i])).First(); float width = p.y >= 722 ? 50 : 28; return Mathf.Abs(p.x - LaneX[lane]) <= width && CanPlayHandCard(selected, lane) ? lane : -1; }
+        public int AmmoDropTarget(Vector2 screen) { dragScreen = screen; dragScreenSet = true; if (!dragging || selected < 0 || selected >= State.Hands[0].Count) return -1; Card card = EffectiveCardAt(selected); if (card != Card.Inject && card != Card.ZeroDay) return -1; Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; int lane = Enumerable.Range(0, 3).OrderBy(i => Mathf.Abs(p.x - LaneX[i])).First(); int target; float targetY,width; if(card==Card.ZeroDay){bool enemy=p.y<300;target=Battle.ZeroDayTarget(0,enemy?1:0,lane);targetY=enemy?201:777;width=50;}else{target=lane;targetY=777;width=50;} return Mathf.Abs(p.y-targetY)<=55&&Mathf.Abs(p.x-LaneX[lane])<=width&&CanPlayHandCard(selected,target)?target:-1; }
+        public void ClickServerChannel(int owner, int channel) { if (!CanInput || selected < 0 || selected >= State.Hands[0].Count) return; if (EffectiveCardAt(selected) == Card.ZeroDay) Use(Battle.ZeroDayTarget(0, owner, channel), false); else if (owner == 0) Use(channel, false); }
         public void Drop(Vector2 screen)
         {
             if (!dragging) return; Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; int ammoTarget = AmmoDropTarget(screen); dragging = false; var v = dragged; dragged = null; if (v) { var rect = (RectTransform)v.transform; playOrigin = new Vector2(rect.anchoredPosition.x, -rect.anchoredPosition.y); playSize = Vector2.Scale(rect.sizeDelta, new Vector2(rect.localScale.x, rect.localScale.y)); }
@@ -302,13 +305,17 @@ namespace Breach.UI
         }
         public void Preview(int target, bool rung)
         {
-            if (State == null || busy) return; ClearPreview(); if (selected >= 0 && selected < State.Hands[0].Count) { Card card = EffectiveCardAt(selected); if ((card == Card.Reroute) != rung) return; if (card == Card.Buffer || card == Card.Overflow) return; if (!CanPlayHandCard(selected, target)) return; if (card == Card.Firewall) { if (!dragging) Ui.Line("차단 채널 미리보기", paths, new Vector2(LaneX[target], 231), new Vector2(LaneX[target], 763), Ui.Gold, 3); return; } }
+            if (State == null || busy) return; ClearPreview(); Card card = selected >= 0 && selected < State.Hands[0].Count ? EffectiveCardAt(selected) : Card.Buffer; if (selected >= 0 && selected < State.Hands[0].Count) { if ((card == Card.Reroute) != rung) return; if (card == Card.Buffer || card == Card.Overflow) return; if (!CanPlayHandCard(selected, target)) return; if (card == Card.Firewall) { if (!dragging) Ui.Line("차단 채널 미리보기", paths, new Vector2(LaneX[target], 231), new Vector2(LaneX[target], 763), Ui.Gold, 3); return; } }
             else if (rung) return;
             // week 13: dragging onto the existing rung removes it; DropTargetFx blinks that rung red, so no gold "place" line there
             if (rung && dragging && target >= 0 && target < 6 && State.Rungs[target / 2] >= 0) return;
             if (rung) { if (selected >= 0 && CanPlayHandCard(selected, target)) Ui.Line("배치 미리보기", paths, new Vector2(LaneX[target % 2], RowY[target / 2]), new Vector2(LaneX[target % 2 + 1], RowY[target / 2]), Ui.Gold, 5); return; }
-            var p = State.Route(0, target); var points = Points(p); for (int i = 1; i < points.Count; i++) Ui.Line("공개 경로", paths, points[i - 1], points[i], new Color(1, .8f, .2f, .65f), 3);
-            if (CanInput) statusLabel.text = "CH " + (target + 1) + " → 상대 CH " + (p.End + 1) + " · 공개된 경로 기준";
+            int routeOwner = card == Card.ZeroDay ? Battle.ZeroDayTargetOwner(0, target) : 0;
+            int routeChannel = card == Card.ZeroDay ? Battle.ZeroDayTargetChannel(target) : target;
+            var p = State.Route(routeOwner, routeChannel); var points = Points(p); for (int i = 1; i < points.Count; i++) Ui.Line("공개 경로", paths, points[i - 1], points[i], new Color(1, .8f, .2f, .65f), 3);
+            if (CanInput) statusLabel.text = card == Card.ZeroDay
+                ? (routeOwner == 0 ? "내" : "상대") + " CH " + (routeChannel + 1) + " 공격을 지정 · 충돌 시 양쪽 상쇄"
+                : "CH " + (target + 1) + " → 상대 CH " + (p.End + 1) + " · 공개된 경로 기준";
         }
         public void ClearPreview() { Clear(paths); }
         public void PreviewServer(int owner, int channel) { if (State == null || busy) return; int amount = owner == 1 && HideEnemyActions ? publicPower[owner, channel] : State.Power[owner, channel]; if (amount <= 0) return; ClearPreview(); var packet = State.Route(owner, channel); var points = Points(packet); for (int i = 1; i < points.Count; i++) Ui.Line("장전 패킷 경로", paths, points[i - 1], points[i], Ui.Gold, 3); }
@@ -341,8 +348,7 @@ namespace Breach.UI
                 if (State.UndoSteps == 0) undoModeIndices.Clear(); else undoModeIndices.Add(index);
             }
             SyncHandInjectModes();
-            Replay.Action(State, owner, effectCard, target, owner == 0 ? "나 · " + Cards.Names[(int)effectCard] : "상대 · " + Cards.Names[(int)effectCard] + (Cards.Enhanced(effectCard) ? " (발동 때 적용)" : ""));
-            int lost = owner == 0 ? Mathf.Max(0, (effectCard == Card.Buffer ? 1 : effectCard == Card.Overflow ? 4 : 0) - (State.Hands[0].Count - mineBefore)) : 0;
+            int lost = owner == 0 && effectCard == Card.Buffer ? Mathf.Max(0, 1 - (State.Hands[0].Count - mineBefore)) : 0;
             if (owner == 0) { if (State.UndoSteps == 0) undoLogMarks.Clear(); else undoLogMarks.Add(logMark); }
             bool enemyAttack = owner == 1; // all bot actions are shown as they are taken (user 11-22)
             busy = true; HoldDraws(mineBefore, enemyBefore); BuildHand(mineBefore); RefreshTargets();
@@ -370,7 +376,9 @@ namespace Breach.UI
                 // as it is taken. Security cards show only that one was set (spec 6.3).
                 Note(enemyEntry); CapturePublic(); Render();
                 bool onBoard = !Cards.Enhanced(effectCard) && effectCard != Card.Buffer;
-                statusLabel.text = Cards.Enhanced(effectCard) ? "상대 · " + Cards.Names[(int)effectCard] + (effectCard == Card.Overflow ? "" : " → CH " + (target + 1)) + " · 발동 때 적용" : effectCard == Card.Inject ? "상대 · 코드 주입 → CH " + (target + 1) : effectCard == Card.Reroute ? "상대 · 라우팅 변경 · " + (Battle.Slot(target) / 2 + 1) + "단 · " + (State.Rungs[Battle.Slot(target) / 2] >= 0 ? RiderName(State.RungRiders[Battle.Slot(target) / 2]) : "제거") : "상대 · 버퍼 적재";
+                statusLabel.text = effectCard == Card.ZeroDay
+                    ? "상대 · 제로데이 → " + (Battle.ZeroDayTargetOwner(owner, target) == 1 ? "상대" : "내") + " CH " + (Battle.ZeroDayTargetChannel(target) + 1) + " · 발동 때 적용"
+                    : Cards.Enhanced(effectCard) ? "상대 · " + Cards.Names[(int)effectCard] + (effectCard == Card.Overflow ? "" : " → CH " + (target + 1)) + " · 발동 때 적용" : effectCard == Card.Inject ? "상대 · 코드 주입 → CH " + (target + 1) : effectCard == Card.Reroute ? "상대 · 라우팅 변경 · " + (Battle.Slot(target) / 2 + 1) + "단 · " + (State.Rungs[Battle.Slot(target) / 2] >= 0 ? RiderName(State.RungRiders[Battle.Slot(target) / 2]) : "제거") : "상대 · 버퍼 적재";
                 if (onBoard) yield return feedback.Applied(effectCard, owner, target, effectCard != Card.Reroute || State.Rungs[Battle.Slot(target) / 2] >= 0);
             }
             else if (owner == 1)
@@ -411,7 +419,7 @@ namespace Breach.UI
         {
             busy = true; State.Phase = 2; if (showTurn) yield return TurnFeedback();
             int mineBefore = State.Hands[0].Count, enemyBefore = State.Hands[1].Count;
-            Replay.BeforeResolve(State); var report = State.Resolve(); Replay.AfterResolve(State, report);
+            var report = State.Resolve();
             HoldDraws(mineBefore, enemyBefore); CapturePublic(); RefreshBoard(false);
             foreach (var s in report.Revealed)
             {
@@ -419,8 +427,9 @@ namespace Breach.UI
                 yield return Reveal(s);
                 if (s.Card == Card.ZeroDay)
                 {
-                    var shot = report.Packets.FirstOrDefault(p => p.Owner == s.Owner && p.Start == s.Target);
-                    if (shot != null) servers.First(v => v.owner == s.Owner && v.channel == s.Target).Render(report.Before[s.Owner, s.Target], shot.Initial);
+                    int targetOwner = Battle.ZeroDayTargetOwner(s.Owner, s.Target), targetChannel = Battle.ZeroDayTargetChannel(s.Target);
+                    var shot = report.Packets.FirstOrDefault(p => p.Owner == targetOwner && p.Start == targetChannel);
+                    if (shot != null) servers.First(v => v.owner == targetOwner && v.channel == targetChannel).Render(report.Before[targetOwner, targetChannel], shot.Initial);
                 }
                 if (s.Card != Card.Overflow && (s.Owner != 0 || s.Card == Card.Firewall)) yield return feedback.Applied(s.Card, s.Owner, s.Target, true); // 내 강화 카드는 낼 때 이미 보여 줌(방화벽만 여기서)
             }
@@ -434,8 +443,8 @@ namespace Breach.UI
                 yield return sequences.Result(report); yield break;
             }
             mineBefore = State.Hands[0].Count; enemyBefore = State.Hands[1].Count;
-            State.NextRound(); int lostMine = Mathf.Max(0, 1 + 3 - State.Alive(0) - (State.Hands[0].Count - mineBefore)); HoldDraws(mineBefore, enemyBefore); CapturePublic();
-            Note("ROUND " + State.Round + " · " + (State.Attacker == 0 ? "내" : "상대") + " 공격 턴"); Replay.Round(State, "ROUND " + State.Round + " · " + (State.Attacker == 0 ? "내" : "상대") + " 공격 턴");
+            int expectedMine = State.NextRoundDrawCount(0); State.NextRound(); int lostMine = Mathf.Max(0, expectedMine - (State.Hands[0].Count - mineBefore)); HoldDraws(mineBefore, enemyBefore); CapturePublic();
+            Note("ROUND " + State.Round + " · " + (State.Attacker == 0 ? "내" : "상대") + " 공격 턴");
             yield return TurnFeedback(); yield return DrawFeedback(mineBefore, enemyBefore, true, lostMine);
         }
         // A skip lasts until the next turn caption: each turn's actions stay readable unless skipped again.
@@ -448,19 +457,11 @@ namespace Breach.UI
             if (undoModeIndices.Count > 0) undoModeIndices.RemoveAt(undoModeIndices.Count - 1);
             if (handInjectModes.Count < State.Hands[0].Count) handInjectModes.Insert(Mathf.Clamp(restoredIndex, 0, handInjectModes.Count), false);
             SyncHandInjectModes();
-            Replay.UndoLast();
             if (undoLogMarks.Count > 0) { int mark = Mathf.Clamp(undoLogMarks[undoLogMarks.Count - 1], 0, log.Count); undoLogMarks.RemoveAt(undoLogMarks.Count - 1); log.RemoveRange(mark, log.Count - mark); }
             selected = -1; ClearPreview(); CapturePublic(); Render(); logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 16)));
             statusLabel.text = "마지막 행동 1개를 되돌렸습니다." + (State.CanUndo ? " 더 되돌릴 수 있습니다." : "");
         }
         void Note(string message) { log.Add(message); if (log.Count > 200) { log.RemoveAt(0); for (int i = 0; i < undoLogMarks.Count; i++) undoLogMarks[i] = Mathf.Max(0, undoLogMarks[i] - 1); } logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 16))); }
-        // Week12Check: show the result screen of a scripted battle (10_resultlog.js LOG) without playing it through the UI
-        public IEnumerator ShowScriptedResult(Battle battle, Resolution last)
-        {
-            StopAllCoroutines(); handTween = null; StopAllEffects(); busy = true; State = battle; game.SetActive(true); Render(); CapturePublic();
-            resultLabel.text = State.Winner == 0 ? "침투 성공 / ACCESS GRANTED" : State.Winner == 1 ? "서버 소실 / CONNECTION LOST" : "동시 전멸 / DRAW";
-            yield return sequences.Result(last);
-        }
         public UiSequencePresentation Sequences { get { return sequences; } }
         IEnumerator Wait(float seconds) { for (float t = 0; t < seconds; t += Time.deltaTime * Mathf.Max(.1f, PlaybackSpeed)) yield return null; }
         void StopAllEffects()

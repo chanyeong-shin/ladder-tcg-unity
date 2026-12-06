@@ -84,11 +84,11 @@ namespace Breach.UI {
   void ApplyHand(Battle s) {
    int n = c.VisibleHandCount; float lk = now - lostT; bool warn = lk >= .4f && lk < 3; float w = warn ? Clamp(1 - (lk - .4f) / 2.6f) : 0;
    bool flash = w > 0 && Mathf.FloorToInt(lk * 8 + 5.2f * 8) % 2 == 0; /* HTML redFlash(w, t): t is the demo clock, whose only lost draw is at 5.2 s */ Color col = flash ? Red : n >= 5 ? Gold : Cyan;
-   // HTML: while the red "FULL · 드로우 못 받음" is shown the label line grows from 24 to 28 px (the '·' falls back to another font) and the box with it
+   // While the red excess-discard notice is shown, the label line grows from 24 to 28 px and the box grows with it.
    bool tall = w > 0; float labBase = tall ? 941 : 937, segY = tall ? 960 : 956, boxH = tall ? 82 : 78;
    Size(box, 400, boxH); Size(boxLine, 400, boxH);
    label.rectTransform.anchoredPosition = new Vector2(191, -(labBase - 1.16f * 19));
-   label.text = "<color=#" + ColorUtility.ToHtmlStringRGB(col) + ">MY HAND   " + n.ToString("00") + "</color><color=#6E96A5>  /  05</color>" + (w > 0 ? "<color=#FF3B57>   FULL · 드로우 못 받음</color>" : n >= 5 ? "<color=#FFC438>   FULL</color>" : "");
+   label.text = "<color=#" + ColorUtility.ToHtmlStringRGB(col) + ">MY HAND   " + n.ToString("00") + "</color><color=#6E96A5>  /  05</color>" + (w > 0 ? "<color=#FF3B57>   FULL · 초과분 버림</color>" : n >= 5 ? "<color=#FFC438>   FULL</color>" : "");
    segGlow.Begin();
    for (int k = 0; k < 5; k++) {
     float x = 191 + k * 74.797f; segs[k].rectTransform.anchoredPosition = segLines[k].rectTransform.anchoredPosition = new Vector2(x, -segY);
@@ -97,7 +97,7 @@ namespace Breach.UI {
    segGlow.End();
    // The status overlay is reserved for draws rejected by the hand cap.
    if (cover.gameObject.activeSelf != warn) cover.gameObject.SetActive(warn);
-   if (warn) { warnText.text = "손패가 가득 차(5/5) 이번 드로우 " + lostN + "장을 받\n지 못했습니다"; warnText.alpha = 1; }
+   if (warn) { warnText.text = "손패 상한 초과 · 초과분 " + lostN + "장 버림"; warnText.alpha = 1; }
   }
   static void Size(Graphic g, float w, float h) { g.rectTransform.sizeDelta = new Vector2(w, h); g.SetVerticesDirty(); }
 

@@ -199,7 +199,8 @@ namespace Breach.UI {
    var root=onBoard&&controller&&controller.presentation?controller.presentation.BoardEffect("카드 적용 결과"):Root("카드 적용 결과");Color color=owner==0?Ui.Cyan:Ui.Red;Vector2 point;string message;Shape mark;RectTransform wall=null;var gates=new List<RectTransform>();
    FxPainter glitchHex=null;RectTransform glitchLayer=null;
    // item 5 (11_queue.js hexGlitch): the load mark is a server-shaped hexagon that jitters for .28 s and flashes, instead of the 76 px square
-   if(card==Card.Inject||card==Card.ZeroDay){point=new Vector2(BattleController.LaneX[target],owner==0?777:201);message=card==Card.ZeroDay?"통과 1발 장전":"+1 장전";mark=Ui.Box("대상 서버 점등 (자리)",root,point.x-38,point.y-38,76,76,Color.clear,false,4,6);mark.enabled=false;
+   int targetOwner=card==Card.ZeroDay?Battle.ZeroDayTargetOwner(owner,target):owner,targetChannel=card==Card.ZeroDay?Battle.ZeroDayTargetChannel(target):target;
+   if(card==Card.Inject||card==Card.ZeroDay){point=new Vector2(BattleController.LaneX[targetChannel],targetOwner==0?777:201);color=targetOwner==0?Ui.Cyan:Ui.Red;message=card==Card.ZeroDay?"충돌 시 양쪽 공격 소멸":"+1 장전";mark=Ui.Box("대상 서버 점등 (자리)",root,point.x-38,point.y-38,76,76,Color.clear,false,4,6);mark.enabled=false;
     glitchLayer=controller&&controller.presentation?controller.presentation.BoardEffectUnderServers("장전 육각형"):Root("장전 육각형");glitchHex=FxPainter.Create("장전 육각형 지직",glitchLayer);}
    else if(card==Card.Reroute){int slot=Battle.Slot(target);point=new Vector2((BattleController.LaneX[slot%2]+BattleController.LaneX[slot%2+1])/2,BattleController.RowY[slot/2]);var rider=controller&&controller.State!=null?controller.State.RungRiders[slot/2]:-1;message=connected?"회선 연결 · "+BattleController.RiderName(rider):"회선 제거";color=connected?BattleController.RiderColor(rider):new Color(.5f,.6f,.66f);mark=Ui.Line("회선 적용",root,new Vector2(point.x-140,point.y),new Vector2(point.x+140,point.y),color,7);}
    else if(card==Card.Firewall){point=CombatPresentation.FirewallPoint(owner,target);message="양방향 경로 차단";color=Ui.Gold;
@@ -210,10 +211,10 @@ namespace Breach.UI {
    if(controller&&controller.State!=null&&controller.presentation){
     var st=controller.State;var plan=new EventFx.Plan();
     if(card==Card.Inject||card==Card.ZeroDay){
-     var packet=st.Route(owner,target);var pts=BattleController.Points(packet);
+     var packet=st.Route(targetOwner,targetChannel);var pts=BattleController.Points(packet);
      // load (05_drop.js atk): the chosen effect along the packet's route, my server -> arrival server. 지금 빛 띠 = ring at 26S from the start
      // (10S -> 34S), the path from .15 s, the arrival ring from .6 s (NowPlan, the same numbers as before)
-     var scene=ActivateFx.LoadScene(pts,owner,target,packet.End,card==Card.ZeroDay);
+     var scene=ActivateFx.LoadScene(pts,targetOwner,targetChannel,packet.End,card==Card.ZeroDay);
      if(EffectPick==ActivateFx.Now){var now=ActivateFx.NowPlan(scene);plan.Halos.AddRange(now.Halos);plan.Rings.AddRange(now.Rings);}
      else StartEffect(scene,0);
     }else if(card==Card.Reroute){

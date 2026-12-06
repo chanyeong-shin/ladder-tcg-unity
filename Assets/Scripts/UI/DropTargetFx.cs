@@ -60,19 +60,19 @@ namespace Breach.UI {
   }
 
   void Draw(Battle st, int index, bool attack, bool wall, CardView card) {
-   drawn = true; float lift = Mathf.Clamp01(t / .25f);
+   drawn = true; float lift = Mathf.Clamp01(t / .25f); Card kind = host.EffectiveCardAt(index);
    Vector2 p = host.DragStagePoint; Rect board = BattleController.BoardRect; bool overBoard = board.Contains(p);
    Rect cardRect = StageRect((RectTransform)card.transform);
    // targets (same geometry as Drop / AmmoDropTarget)
    targets.Clear();
-   if (attack) for (int i = 0; i < 3; i++) { float cx = BattleController.LaneX[i]; targets.Add(new Target { i = i, attack = true, legal = host.CanPlayEffectiveHandCard(index, i), hole = new Rect(cx - 34, 175, 68, 640), center = new Vector2(cx, ServerY) }); }
+   if (attack) for (int i = 0; i < (kind == Card.ZeroDay ? 6 : 3); i++) { int owner = i < 3 ? 0 : 1, lane = i % 3, target = kind == Card.ZeroDay ? Battle.ZeroDayTarget(0, owner, lane) : lane; float cx = BattleController.LaneX[lane], y = owner == 0 ? 777 : 201; targets.Add(new Target { i = target, attack = true, legal = host.CanPlayEffectiveHandCard(index, target), hole = new Rect(cx - 34, y - 42, 68, 84), center = new Vector2(cx, y) }); }
    else if (wall) for (int i = 0; i < 3; i++) { float cx = BattleController.LaneX[i]; targets.Add(new Target { i = i, wall = true, legal = host.CanPlayEffectiveHandCard(index, i), hole = new Rect(cx - 34, 175, 68, 640), center = new Vector2(cx, 487), a = CombatPresentation.FirewallPoint(1, i), b = CombatPresentation.FirewallPoint(0, i) }); }
    else for (int s = 0; s < 6; s++) {
     float x = BattleController.LaneX[s % 2], y = BattleController.RowY[s / 2]; bool legal = host.CanPlayEffectiveHandCard(index, s);
     targets.Add(new Target { i = s, legal = legal, remove = legal && st.Rungs[s / 2] == s % 2, hole = new Rect(x + 10, y - 42, 260, 84), center = new Vector2(x + 140, y), a = new Vector2(x, y), b = new Vector2(BattleController.LaneX[s % 2 + 1], y) });
    }
    int hover = -1;
-   if (attack) { if (p.y >= 231 && p.y <= 832) { int lane = 0; for (int i = 1; i < 3; i++) if (Mathf.Abs(p.x - BattleController.LaneX[i]) < Mathf.Abs(p.x - BattleController.LaneX[lane])) lane = i; if (Mathf.Abs(p.x - BattleController.LaneX[lane]) <= (p.y >= 722 ? 50 : 28)) hover = lane; } }
+   if (attack) { bool enemy = kind == Card.ZeroDay && p.y < 300; float y = enemy ? 201 : 777; if (Mathf.Abs(p.y - y) <= 55) { int lane = 0; for (int i = 1; i < 3; i++) if (Mathf.Abs(p.x - BattleController.LaneX[i]) < Mathf.Abs(p.x - BattleController.LaneX[lane])) lane = i; if (Mathf.Abs(p.x - BattleController.LaneX[lane]) <= 50) hover = kind == Card.ZeroDay ? Battle.ZeroDayTarget(0, enemy ? 1 : 0, lane) : lane; } }
    else if (wall) { if (p.y >= 175 && p.y <= 815) { int lane = 0; for (int i = 1; i < 3; i++) if (Mathf.Abs(p.x - BattleController.LaneX[i]) < Mathf.Abs(p.x - BattleController.LaneX[lane])) lane = i; if (Mathf.Abs(p.x - BattleController.LaneX[lane]) <= 40) hover = lane; } }
    else for (int s = 0; s < 6; s++) if (targets[s].hole.Contains(p)) { hover = s; break; }
    Target? hv = hover >= 0 ? targets[hover] : (Target?)null;
@@ -105,7 +105,7 @@ namespace Breach.UI {
       for (int q = 0; q < 6; q++) { float ang = q / 6f * Mathf.PI * 2; under.FillRect(tg.center.x + Mathf.Cos(ang) * 36 - 3, tg.center.y + Mathf.Sin(ang) * 36 - 3, 6, 6, A(White, .9f)); }
       under.Glow(tg.center, 50, Cyan, .6f);
       // the public route (same as BattleController.Preview, drawn again above the dark layer)
-      under.Stroke(BattleController.Points(st.Route(0, tg.i)), 3, A(Gold, .85f), true);
+      under.Stroke(BattleController.Points(st.Route(kind == Card.ZeroDay ? Battle.ZeroDayTargetOwner(0, tg.i) : 0, kind == Card.ZeroDay ? Battle.ZeroDayTargetChannel(tg.i) : tg.i)), 3, A(Gold, .85f), true);
      }
     } else if (tg.wall) {
      // 차단선(채널 따라 금색, 올리면 굵게 깜빡임 없이) + 양쪽 서버 문 자리(가로 막대 70 px, 올리면 빛)

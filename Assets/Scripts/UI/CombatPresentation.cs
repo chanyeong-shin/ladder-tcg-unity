@@ -163,7 +163,7 @@ namespace Breach.UI
         //   09_impact.js planU('all') = 08_clash.js MIXC + 통일 규칙: ① 쏘는 탄의 길은 모두 밝게 남기고 82% 어둡게(발사 0.1초 전 ~ 마지막 사건 0.3초 뒤)
         //     ② 파동(흰 고리 20 -> 300 · 금 고리 10 -> 200 · 가로 균열 ±480, 0.5초)은 힘겨루기 승부마다, 가장 큰 사건이 착탄이면 그 착탄에도
         //     ③ 카메라는 가장 큰 사건 하나만(힘겨루기 = 두 위력 합 + 0.5, 착탄 = 피해). 같으면 무작위. ④ 힘겨루기 1.4초 + 빛 가루 24개(DARK.clash).
-        //   12_zeroday.js B(core) = 제로데이 몫(Packet.Zero)은 빔 속 금색 심(2.5 px)으로 같이 날아가 접점을 뚫고(옆으로 금색 불꽃) 그대로 착탄. 방화벽에는 막힘.
+        //   Legacy 12_zeroday.js visuals remain dormant: the current Zero-Day rule marks a channel and destroys both attacks on collision.
         // 시안의 직선 거리 d 는 BattleController.Points 폴리라인 위 길이로 바꿔 쓴다(가로선을 타면 빔·꺾쇠·어둡게 구멍도 꺾인다).
         const float Charge = 1.3f, Reach = .5f, Snap = .25f, Extend = .2f, Fade = .35f, Struggle = 1.4f;
         const float FollowHold = Extend + .3f, FollowBack = .5f; // 이긴 탄 따라가기: 착탄 뒤 .3초 머묾, .5초에 돌아옴
@@ -196,11 +196,9 @@ namespace Breach.UI
             public Packet packet; public List<Vector2> path; public float split = 1; public Vector2 contact; public bool contactEvent, triggered, arrived, hits, coreArrived, corePassed;
             public float length, contactTime, head; public Vector2 position; public Clash clash; public TMP_Text number;
             public int Owner { get { return packet.Owner; } }
-            // 제로데이 몫(부딪히지 않고 지나감)과 일반 몫(장전 기준)
-            public int Zero { get { return Mathf.Clamp(packet.Zero, 0, packet.Initial); } }
-            public int Normal { get { return packet.Initial - Zero; } }
-            // 상쇄 뒤 남은 일반 몫. 방화벽은 제로데이까지 전부 막는다
-            public int NormalLeft { get { return packet.Blocked ? 0 : Mathf.Max(0, packet.Power - Zero); } }
+            public int Zero { get { return 0; } }
+            public int Normal { get { return packet.Initial; } }
+            public int NormalLeft { get { return packet.Blocked ? 0 : packet.Power; } }
             public bool HasBeam { get { return Normal > 0; } }
             // 접점에서 일반 몫이 0이 되어 되감기는 빔(차단 포함)
             public bool Stops { get { return contactEvent && (packet.Blocked || NormalLeft == 0); } }
@@ -231,8 +229,8 @@ namespace Breach.UI
             }
             else if (s.Normal > 0)
             {
-                // 일반 몫끼리 상쇄된 상대만 접점이 된다(제로데이 몫은 상쇄하지 않는다)
-                var opponent = report.Packets.FirstOrDefault(p => p.Owner != packet.Owner && !p.Blocked && p.Initial - Mathf.Clamp(p.Zero, 0, p.Initial) > 0 && (packet.Power < packet.Initial || p.Power < p.Initial) && packet.Cells.Any(a => p.Cells.Any(b => a.Lane == b.Lane && a.Row == b.Row)));
+                // Only ordinary attacks reduced by a collision create a beam contact event.
+                var opponent = report.Packets.FirstOrDefault(p => p.Owner != packet.Owner && !p.Blocked && p.Initial > 0 && (packet.Power < packet.Initial || p.Power < p.Initial) && packet.Cells.Any(a => p.Cells.Any(b => a.Lane == b.Lane && a.Row == b.Row)));
                 if (opponent != null) { var cell = packet.Cells.Where(a => opponent.Cells.Any(b => a.Lane == b.Lane && a.Row == b.Row)).OrderBy(a => Math.Abs(a.Row - 1)).ThenBy(a => a.Lane).First(); s.contact = new Vector2(BattleController.LaneX[cell.Lane], cell.Row < 0 ? 201 : cell.Row > 2 ? 777 : BattleController.RowY[cell.Row]); s.contactEvent = true; }
             }
             s.length = Mathf.Max(1, PathMath.Length(s.path));

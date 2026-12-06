@@ -8,6 +8,6 @@ namespace Breach.UI {
   public void Render(int hp,int power){normal.SetActive(hp>0&&power>0);empty.SetActive(hp>0&&power==0);offline.SetActive(hp<=0);number.text=power.ToString();}
   public void OnPointerEnter(PointerEventData e){if(controller)controller.PreviewServer(owner,channel);}
   public void OnPointerExit(PointerEventData e){if(controller)controller.ClearPreview();}
-  public void OnPointerClick(PointerEventData e){if(controller&&owner==0&&e.button==PointerEventData.InputButton.Left)controller.Use(channel,false);}
+  public void OnPointerClick(PointerEventData e){if(controller&&e.button==PointerEventData.InputButton.Left)controller.ClickServerChannel(owner,channel);}
  }
 }

@@ -129,9 +129,9 @@ namespace Breach.UI {
    if (!zoom.IsOpen || zoom.Shown != Card.Inject || zoom.Index != 0) { Fail("Right-click on another hand card did not switch the zoom"); yield break; }
    right.position = Screen(1700, 220); zoom.Click(right);
    yield return Await(() => !zoom.IsOpen, "right-click close"); if (failed) yield break;
-   int undoBeforeToggle = c.State.UndoSteps, replayBeforeToggle = c.Replay.Steps.Count;
+   int undoBeforeToggle = c.State.UndoSteps; string logBeforeToggle = c.logText.text;
    views[2].OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Right, position = Center(views[2]) }); yield return null;
-   if (zoom.IsOpen || c.EffectiveCardAt(2) != Card.Inject || c.State.UndoSteps != undoBeforeToggle || c.Replay.Steps.Count != replayBeforeToggle) { Fail("Right-click did not switch to inject mode independently of undo / replay"); yield break; }
+   if (zoom.IsOpen || c.EffectiveCardAt(2) != Card.Inject || c.State.UndoSteps != undoBeforeToggle || c.logText.text != logBeforeToggle) { Fail("Right-click did not switch to inject mode independently of undo / battle log"); yield break; }
    views[2].OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Right, position = Center(views[2]) }); yield return null;
    if (c.EffectiveCardAt(2) != Card.Reroute) { Fail("Second right-click did not restore the original effect"); yield break; }
    views[2].OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left, clickCount = 2, position = Center(views[2]) }); yield return null;
@@ -168,22 +168,27 @@ namespace Breach.UI {
    c.Select(ovf); c.Use(0, false); yield return Await(() => c.Settled, "overflow played after Buffer"); if (failed) yield break;
    passed.Add("Buffer draws one; only its drawn card is Inject-locked, existing cards remain switchable, and Overflow is still playable this turn");
 
-   // item 7: full hand overflow animation, with the existing four-card draw effect
+   // item 7: Overflow empties the hand now, then applies its capped bonus at the next round draw.
    Fixture(0, 0); c.State.Hands[0].AddRange(new[] { Card.Inject, Card.Reroute, Card.Inject, Card.Overflow, Card.ZeroDay }); c.State.SaveAction(); c.Render(); yield return null;
    if (!fx.HandLabel.Contains("MY HAND   05") || !fx.HandLabel.Contains("FULL")) { Fail("MY HAND label: " + fx.HandLabel); yield break; }
    c.Select(3); c.Use(0, false);
-   yield return Await(() => fx.LostTime >= 0 && fx.LostTime < 1, "lost draw"); if (failed) yield break;
+   yield return Await(() => c.Settled, "Overflow played"); if (failed) yield break;
+   if (c.State.Hands[0].Count != 0 || c.State.PendingOverflowDraws[0] != 5 || fx.LostTime >= 0) { Fail("Overflow must discard the remaining hand and defer its draw without a lost-draw warning"); yield break; }
+   var resolveRound = typeof(BattleController).GetMethod("ResolveRound", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+   c.StartCoroutine((IEnumerator)resolveRound.Invoke(c, new object[] { true }));
+   yield return Await(() => c.State.Round == 2 && fx.LostTime >= 0 && fx.LostTime < 1, "next-round capped draw"); if (failed) yield break;
+   if (c.State.Hands[0].Count != 5 || c.State.PendingOverflowDraws[0] != 0) { Fail("Overflow bonus was not capped and consumed on the next round"); yield break; }
    foreach (float lk in new[] { .2f, .6f, 1f, 1.4f, 2f }) {
     yield return Await(() => fx.LostTime >= lk, "lost " + lk); if (failed) yield break;
     FxClock.Scale = 0; yield return null; moments.Add("lost lk=" + fx.LostTime.ToString("0.000") + " hand=" + c.VisibleHandCount + " label=" + fx.HandLabel);
-    if (lk >= 1 && (!fx.WarningShown || !fx.WarningText.Contains("3장"))) { Fail("Full-hand warning missing"); yield break; }
+    if (lk >= 1 && (!fx.WarningShown || !fx.WarningText.Contains("2장") || !fx.WarningText.Contains("초과분"))) { Fail("Overflow cap warning missing or misleading"); yield break; }
     yield return Shot("w12-lost-" + lk.ToString("0.0")); FxClock.Scale = 1;
    }
-   yield return Await(() => c.Settled && fx.LostTime > 3.1f, "lost end"); if (failed) yield break;
+   yield return Await(() => fx.LostTime > 3.1f, "lost end"); if (failed) yield break;
    if (fx.WarningShown || c.State.Hands[0].Count != 5) { Fail("Warning stays or hand is not 5"); yield break; }
-   passed.Add("hand limit: label MY HAND 05 / 05 FULL, BUFFER at 5 cards lost 1 draw (ghost, 6x10 tiles, warning 2.6 s)");
+   passed.Add("Overflow: discard hand immediately, defer draws to next round, cap at five, and report only the two excess cards discarded");
   }
-  // Week 12 bundle C: 5 deck view (05_deck.js carousel), 9 ESC menu (09_settings.js flow), 10 result replay (10_resultlog.js replay)
+  // Week 12 bundle C: 5 deck view (05_deck.js carousel), 9 ESC menu (09_settings.js flow), 10 result battle record.
   IEnumerator CoverItems() {
    // item 5: the mockup's example history (fresh(): 4,0,1,0,2,3,0,0,5,0,1,2,0,1,0) so "n장째 안 나옴" matches
    Fixture(0, 0); c.State.Hands[0].AddRange(new[] { Card.Inject, Card.Reroute }); c.State.SaveAction(); c.Render(); yield return new WaitForSecondsRealtime(.3f);
@@ -240,35 +245,16 @@ namespace Breach.UI {
    if (Time.timeScale != 1 || !c.CanInput) { Fail("Battle not resumed after 계속하기"); yield break; }
    passed.Add("ESC menu: opens with the battle paused (timeScale 0), 환경 설정 click -> FLOW .7 s, 돌아가기 click -> back, 계속하기 -> closed and resumed (Esc key: not simulated)");
 
-   // item 10: the mockup's LOG played on a real Battle -> result screen -> replay
-   var b = ReplayLog.Script(c.Replay, out var lastReport);
-   if (c.Replay.Mismatch.Count > 0) { Fail("Replay rebuild differs from Battle.Resolve: " + string.Join("; ", c.Replay.Mismatch)); yield break; }
-   string[] html = { "접속 완료 · 내 공격 턴", "나 · 코드 주입", "나 · 코드 주입", "나 · 라우팅 변경", "나 · 버퍼 적재", "상대 · 코드 주입", "상대 · 방화벽 (발동 때 적용)", "상대 · 방화벽 공개", "공격 상쇄 · 1", "상대 서버 2 · 피해 1",
-    "ROUND 2 · 상대 공격 턴", "상대 · 코드 주입", "상대 · 라우팅 변경", "상대 · 제로데이 (발동 때 적용)", "나 · 방화벽", "나 · 코드 주입", "상대 · 제로데이 공개", "나 · 방화벽 공개", "방화벽 · 패킷 소멸", "제로데이 · 통과", "상대 서버 1 · 피해 1", "내 서버 1 · 피해 1", // 11-27 새 제로데이 규칙(1발만 통과)
-    "ROUND 3 · 내 공격 턴", "나 · 버퍼 오버플로", "나 · 코드 주입", "나 · 라우팅 변경", "나 · 제로데이", "나 · 코드 주입", "상대 · 코드 주입", "나 · 버퍼 오버플로 공개", "나 · 제로데이 공개", "공격 상쇄 · 1", "상대 서버 3 · 피해 1" };
-   var got = c.Replay.Steps.Select(x => x.T).ToArray();
-   if (!got.SequenceEqual(html)) { Fail("Replay lines differ from the mockup LOG: " + string.Join(" | ", got)); yield break; }
-   yield return c.ShowScriptedResult(b, lastReport);
-   yield return Await(() => ResultButtonFx.Clock >= 1f, "result 1.0"); if (failed) yield break;
-   FxClock.Scale = 0; yield return null; moments.Add("result clock=" + ResultButtonFx.Clock.ToString("0.000")); yield return Shot("w12-result-1.0"); FxClock.Scale = 1;
-   var seq = c.Sequences; var fx = seq.ReplayButton.GetComponent<ResultButtonFx>(); fx.ForceOver = true; yield return new WaitForSecondsRealtime(.3f);
-   var edge = seq.ReplayButton.transform.Find("버튼 반응 테두리"); bool square = edge && edge.GetComponent<Shape>() && edge.GetComponent<Shape>().color.a > .01f;
-   if (fx.Level < .99f || square) { Fail("Result button hover: level " + fx.Level + (square ? ", square border shown" : "")); yield break; }
-   fx.ForceOver = false; yield return new WaitForSecondsRealtime(.2f);
-   seq.ReplayButton.onClick.Invoke(); var view = seq.Replay; view.ForcePointer = new Vector2(100, 1060);
-   if (!seq.ReplayOpen || view.Count != 33) { Fail("Replay did not open with 33 steps"); yield break; }
-   foreach (var (i, lt) in new[] { (1, .3f), (3, .2f), (7, .4f), (8, 1f), (9, .5f), (10, .5f), (19, 1f), (32, .9f) }) {
-    view.Go(i); view.Pause(); yield return Await(() => view.StepTime >= lt, "replay " + i); if (failed) yield break;
-    FxClock.Scale = 0; yield return null; moments.Add("replay idx=" + i + " lt=" + view.StepTime.ToString("0.000") + " caption=" + view.Caption); yield return Shot("w12-replay-" + i + "-" + lt.ToString("0.0")); FxClock.Scale = 1;
-   }
-   view.Click(new Vector2(1480, 1012)); if (view.Index != 32) { Fail("다음 ▶ at the last step moved to " + view.Index); yield break; }
-   view.Click(new Vector2(1130, 1012)); if (view.Index != 31) { Fail("◀ 이전 did not step back (" + view.Index + ")"); yield break; }
-   view.Click(new Vector2(1310, 1012)); if (!view.Playing) { Fail("재생 did not start"); yield break; }
-   yield return Await(() => view.Index == 32, "replay plays on"); if (failed) yield break;
-   view.Click(new Vector2(200, 400)); if (view.Playing || view.Index < 0) { Fail("Row click did not jump"); yield break; } int rowIdx = view.Index;
-   view.Click(new Vector2(1720, 52)); yield return Await(() => !seq.ReplayOpen, "replay close"); if (failed) yield break;
-   view.ForcePointer = null;
-   passed.Add("replay: mockup LOG on a real Battle = 33 identical lines (rebuilt resolve = Battle.Resolve), result buttons hover without a square, replay 33 steps, ◀ / ▶ / 재생, row click -> step " + rowIdx + ", 결과로 ×");
+   // Item 10: result screen opens the same battle record panel used during combat.
+   c.State.Winner = 0; c.logText.text = "접속 완료 · 내 공격 턴\n나 · 코드 주입\n제로데이 · 양쪽 공격 상쇄";
+   var seq = c.Sequences; var report = new Resolution { Before = (int[,])c.State.Health.Clone() };
+   yield return seq.Result(report); yield return Await(() => ResultButtonFx.Clock >= 1f, "result button ready"); if (failed) yield break;
+   FxClock.Scale = 0; yield return null; yield return Shot("w12-result-ready"); FxClock.Scale = 1;
+   seq.ResultLogButton.onClick.Invoke();
+   if (!seq.ResultLogOpen || !c.logPanel.activeSelf || !c.logText.text.Contains("제로데이 · 양쪽 공격 상쇄")) { Fail("Result screen did not show the current battle record"); yield break; }
+   yield return Shot("w12-result-record"); seq.ResultLogButton.onClick.Invoke();
+   if (seq.ResultLogOpen || c.logPanel.activeSelf || c.logPanel.transform.parent != c.game.transform) { Fail("Result battle record did not close and return to the battle panel"); yield break; }
+   passed.Add("result screen toggles the current battle record panel and restores its battle parent on close");
    c.ReturnToTitle();
   }
   Vector2 Center(CardView v) { var r = (RectTransform)v.transform; return RectTransformUtility.WorldToScreenPoint(null, r.TransformPoint(r.rect.center)); }
@@ -279,7 +265,7 @@ namespace Breach.UI {
    yield return Shot(name); FxClock.Scale = 1;
   }
   void Fixture(int attacker, int phase) {
-   var s = c.State; s.Attacker = attacker; s.Phase = phase; s.Winner = -1; s.Hidden.Clear(); Array.Clear(s.Power, 0, 6); Array.Clear(s.Walls, 0, 3); Array.Clear(s.Pierce, 0, 6);
+   var s = c.State; s.Attacker = attacker; s.Phase = phase; s.Winner = -1; s.Hidden.Clear(); Array.Clear(s.Power, 0, 6); Array.Clear(s.Walls, 0, 3); Array.Clear(s.ZeroDayTargets,0,6);
    s.Hands[0].Clear(); s.Hands[1].Clear(); for (int i = 0; i < 3; i++) { s.Health[0, i] = s.Health[1, i] = 1; s.Rungs[i] = -1; s.RungOwners[i] = -1; s.RungRiders[i] = -1; }
   }
   IEnumerator Await(Func<bool> test, string name) { float until = Time.realtimeSinceStartup + 40; while (!test() && Time.realtimeSinceStartup < until) yield return null; if (!test()) Fail("Timeout " + name + " (card " + c.feedback.Phase + " " + c.feedback.Progress.ToString("0.00") + ")"); }

@@ -32,11 +32,10 @@ namespace Breach.UI
         static CanvasGroup Group(GameObject item) { var group = item.GetComponent<CanvasGroup>(); return group ? group : item.AddComponent<CanvasGroup>(); }
 
         public Button TitleButton { get; private set; }
-        public Button ReplayButton { get; private set; }
-        public ReplayView Replay { get; private set; }
-        CanvasGroup contentGroup;
-        public bool ReplayOpen { get { return Replay && Replay.IsOpen; } }
-        public void CloseReplay() { if (Replay) Replay.Close(); }
+        public Button ResultLogButton { get; private set; }
+        public bool ResultLogOpen { get { return c && c.logPanel && c.logPanel.activeSelf && c.logPanel.transform.parent == c.stage; } }
+        Transform logPanelHome, resultLogButtonHome;
+        Vector2 resultLogButtonPosition;
         public void Initialize(BattleController controller)
         {
             c = controller;
@@ -47,22 +46,22 @@ namespace Breach.UI
             titleButton.onClick = new Button.ButtonClickedEvent(); titleButton.onClick.AddListener(() => { if (c.result.activeSelf) c.ReturnToTitle(); });
             foreach (var label in titleButton.GetComponentsInChildren<TMP_Text>(true)) label.text = "타이틀로 이동 / TITLE";
             TitleButton = titleButton;
-            // week 12 item 10 (10_resultlog.js replay): a third button 전투 다시 보기 / REPLAY 85 px below, the summary moves to 805
-            var replayButton = Instantiate(c.retryButton.gameObject, c.result.transform).GetComponent<Button>(); replayButton.name = "전투 다시 보기";
-            ((RectTransform)replayButton.transform).anchoredPosition = ((RectTransform)c.retryButton.transform).anchoredPosition + new Vector2(0, -170);
-            replayButton.onClick = new Button.ButtonClickedEvent(); replayButton.onClick.AddListener(() => { if (c.result.activeSelf && !ReplayOpen) Replay.Open(); });
-            foreach (var label in replayButton.GetComponentsInChildren<TMP_Text>(true)) label.text = "전투 다시 보기 / REPLAY";
-            ReplayButton = replayButton;
-            // the result content fades out while the replay is open (fadeOnLog), so it gets its own group
-            var box = Ui.Rect("결과 내용", c.result.transform, 0, 0, 1920, 1080); contentGroup = box.gameObject.AddComponent<CanvasGroup>();
-            foreach (var t in new Transform[] { c.resultLabel.transform, c.retryButton.transform, titleButton.transform, replayButton.transform }) t.SetParent(box, false);
-            foreach (var b in new[] { c.retryButton, titleButton, replayButton }) b.gameObject.AddComponent<ResultButtonFx>();
+            var recordButton = Instantiate(c.retryButton.gameObject, c.result.transform).GetComponent<Button>(); recordButton.name = "기록 보기";
+            ((RectTransform)recordButton.transform).anchoredPosition = ((RectTransform)c.retryButton.transform).anchoredPosition + new Vector2(0, -170);
+            recordButton.onClick = new Button.ButtonClickedEvent(); recordButton.onClick.AddListener(ToggleResultLog);
+            foreach (var label in recordButton.GetComponentsInChildren<TMP_Text>(true)) label.text = "기록 보기 / LOG";
+            ResultLogButton = recordButton;
+            var box = Ui.Rect("결과 내용", c.result.transform, 0, 0, 1920, 1080);
+            foreach (var t in new Transform[] { c.resultLabel.transform, c.retryButton.transform, titleButton.transform, recordButton.transform }) t.SetParent(box, false);
+            foreach (var b in new[] { c.retryButton, titleButton, recordButton }) b.gameObject.AddComponent<ResultButtonFx>();
+            logPanelHome = c.logPanel.transform.parent;
+            resultLogButtonHome = recordButton.transform.parent;
+            resultLogButtonPosition = ((RectTransform)recordButton.transform).anchoredPosition;
             // first line baseline 859 (glyph bottom in the mockup capture); 27 px lines. The mockup's key line (ENTER · 다시 시작 ...) is left out (user 11-26: no control hints)
             summary = Ui.Text("확정 결과 요약", box, 300, 859 - 1.16f * 19, 1320, 150, "", c.font, 19, new Color(179 / 255f, 209 / 255f, 219 / 255f));
             summary.alignment = TextAlignmentOptions.Top; summary.lineSpacing = (27 - 1.448f * 19) / 19 * 100;
             summary.textWrappingMode = TextWrappingModes.NoWrap;
-            Replay = gameObject.AddComponent<ReplayView>(); Replay.Initialize(c, contentGroup);
-            foreach (var rect in new[] { c.resultLabel.rectTransform, (RectTransform)c.retryButton.transform, (RectTransform)titleButton.transform, (RectTransform)replayButton.transform, summary.rectTransform })
+            foreach (var rect in new[] { c.resultLabel.rectTransform, (RectTransform)c.retryButton.transform, (RectTransform)titleButton.transform, (RectTransform)recordButton.transform, summary.rectTransform })
             {
                 resultParts.Add(rect); resultHomes.Add(rect.anchoredPosition);
             }
@@ -70,6 +69,28 @@ namespace Breach.UI
 
         public void ShowTitle() { Cancel(); c.title.SetActive(true); c.titleScreen.Show(); }
         void RestoreTitle() { if(c && c.titleScreen) c.titleScreen.FinishIntro(); }
+        void ToggleResultLog()
+        {
+            if (!c || !c.result.activeSelf || !c.logPanel) return;
+            if (ResultLogOpen) { CloseResultLog(); return; }
+            c.logPanel.transform.SetParent(c.stage, true); c.logPanel.SetActive(true); c.logPanel.transform.SetAsLastSibling();
+            ResultLogButton.transform.SetParent(c.stage, true); ResultLogButton.transform.SetAsLastSibling(); SetResultLogLabel("기록 닫기 / CLOSE");
+        }
+        public void CloseResultLog()
+        {
+            if (c && c.logPanel)
+            {
+                c.logPanel.SetActive(false);
+                if (logPanelHome) c.logPanel.transform.SetParent(logPanelHome, true);
+            }
+            if (ResultLogButton && resultLogButtonHome)
+            {
+                ResultLogButton.transform.SetParent(resultLogButtonHome, true);
+                ((RectTransform)ResultLogButton.transform).anchoredPosition = resultLogButtonPosition;
+                SetResultLogLabel("기록 보기 / LOG");
+            }
+        }
+        void SetResultLogLabel(string value) { if (ResultLogButton) foreach (var label in ResultLogButton.GetComponentsInChildren<TMP_Text>(true)) label.text = value; }
 
         RectTransform FindOnBoard(string name)
         {
@@ -174,8 +195,8 @@ namespace Breach.UI
              + "\n이번 해결 서버 파괴  나 " + (mineBefore - c.State.Alive(0)) + "  ·  상대 " + (enemyBefore - c.State.Alive(1))
              + (last.Length > 0 ? "\n" + last : "");
             c.resultLabel.color = c.State.Winner == 0 ? Ui.Cyan : c.State.Winner == 1 ? Ui.Red : Ui.Gold;
-            if (Replay) Replay.CloseNow(); if (contentGroup) contentGroup.alpha = 1; ResultButtonFx.Clock = 0;
-            resultGroup.alpha = 0; c.retryButton.interactable = false; if (TitleButton) TitleButton.interactable = false; if (ReplayButton) ReplayButton.interactable = false; c.result.SetActive(true);
+            CloseResultLog(); ResultButtonFx.Clock = 0;
+            resultGroup.alpha = 0; c.retryButton.interactable = false; if (TitleButton) TitleButton.interactable = false; if (ResultLogButton) ResultLogButton.interactable = false; c.result.SetActive(true);
             for (float t = 0; t < 1; t += Delta / .42f)
             {
                 float e = Ease(t); resultGroup.alpha = e;
@@ -190,11 +211,11 @@ namespace Breach.UI
             for (int i = 0; i < resultParts.Count; i++) if (resultParts[i]) resultParts[i].anchoredPosition = resultHomes[i];
             if (c && c.retryButton) c.retryButton.interactable = true;
             if (TitleButton) TitleButton.interactable = true;
-            if (ReplayButton) ReplayButton.interactable = true;
+            if (ResultLogButton) ResultLogButton.interactable = true;
         }
         public void Cancel()
         {
-            RestoreTitle(); RestoreDraw(); RestoreResult(); if (Replay) Replay.CloseNow();
+            RestoreTitle(); RestoreDraw(); RestoreResult(); CloseResultLog();
         }
         void OnDisable() { Cancel(); }
     }
