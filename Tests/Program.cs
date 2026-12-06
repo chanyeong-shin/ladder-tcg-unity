@@ -19,7 +19,7 @@ class Program {
  b=Empty();b.Power[0,1]=3;b.Resolve();Check(b.Health[1,0]==0&&b.Health[1,1]==0&&b.Health[1,2]==0&&b.Winner==0,"overflow splash and victory");
  b=Empty();Array.Clear(b.Health,0,b.Health.Length);b.Resolve();Check(b.Winner==-2,"both sides destroyed is draw");
  b=Empty();b.Health[0,0]=0;b.Hands[0].Add(Card.Inject);Check(!b.Play(0,0,0),"offline source rejects attack");
- b=Empty();b.Hands[0].Add(Card.Buffer);b.SaveAction();b.Play(0,0,0);Check(b.Hands[0].Count==2,"buffer draws two at once");string draw=string.Join(",",b.Hands[0]);Check(!b.Undo()&&draw==string.Join(",",b.Hands[0]),"drawn cards cannot be undone");b.Draw(0,20);Check(b.Hands[0].Count==5,"hand limit five");
+ b=Empty();b.Hands[0].Add(Card.Reroute);b.Hands[0].Add(Card.Buffer);b.SaveAction();b.Play(0,1,0);Check(b.Hands[0].Count==2,"buffer draws one card");int drawn=b.Hands[0].Count-1;Check(!b.IsBufferInjectLocked(0,0)&&b.IsBufferInjectLocked(0,drawn),"only Buffer-drawn card is locked from Inject conversion");Check(!b.CanPlay(0,drawn,0,true)&&b.CanPlay(0,0,0,true),"Buffer lock blocks conversion while existing card can convert");string draw=string.Join(",",b.Hands[0]);Check(!b.Undo()&&draw==string.Join(",",b.Hands[0]),"Buffer draw keeps existing non-undoable behavior");b.EndAction();Check(!b.IsBufferInjectLocked(0,drawn),"Buffer conversion lock expires after the action turn");b.Draw(0,20);Check(b.Hands[0].Count==5,"hand limit five");
  b=Empty();b.Hands[0].Add(Card.Inject);b.Hands[0].Add(Card.Reroute);b.Hands[0].Add(Card.Inject);b.SaveAction();b.Play(0,0,0);b.Play(0,0,0);b.Play(0,0,2);
  Check(b.UndoSteps==3&&b.Undo()&&b.Power[0,2]==0&&b.Rungs[0]==0&&b.Power[0,0]==1&&b.Hands[0].Count==1,"undo reverts only the last action");
  Check(b.Undo()&&b.Rungs[0]==-1&&b.Power[0,0]==1&&b.Hands[0].Count==2,"second undo reverts the previous action");
@@ -58,16 +58,12 @@ class Program {
  b=Empty();b.Attacker=1;b.Hands[1].Add(Card.Inject);b.Hands[1].Add(Card.Inject);b.Hands[1].Add(Card.Buffer);
  for(int g=0;g<6&&b.ChooseBot(out bi,out bt);g++)b.Play(1,bi,bt);
  Check(Math.Max(b.Power[1,0],Math.Max(b.Power[1,1],b.Power[1,2]))>=2,"attacking bot stacks injects on one channel");
- // rules v1.2 (user 11-26): BUFFER + OVERFLOW together once per own action turn
- b=Empty();b.Hands[0].Add(Card.Buffer);b.Hands[0].Add(Card.Overflow);b.SaveAction();Check(b.Play(0,0,0)&&b.DrawUsed,"first draw card of the turn plays");
- int ov=b.Hands[0].IndexOf(Card.Overflow);Check(ov>=0&&!b.CanPlay(0,ov,0)&&!b.Play(0,ov,0),"second draw card in the same action turn is refused");
- b.Hands[0].Add(Card.Inject);Check(b.Play(0,b.Hands[0].Count-1,0),"other cards still play after the turn's draw");
- b.EndAction();b.Hands[1].Add(Card.Buffer);Check(b.Play(1,b.Hands[1].Count-1,0),"defender's own draw is separate from the attacker's");
- b.Hands[1].Add(Card.Overflow);Check(!b.CanPlay(1,b.Hands[1].Count-1,0),"defender is also limited to one draw card");
- b.Resolve();b.NextRound();int nb=b.Hands[b.Actor].IndexOf(Card.Buffer);if(nb<0){b.Hands[b.Actor].Add(Card.Buffer);nb=b.Hands[b.Actor].Count-1;}Check(!b.DrawUsed&&b.CanPlay(b.Actor,nb,0),"a new action turn allows a draw card again");
- b=Empty();b.Attacker=1;b.Hands[1].Add(Card.Buffer);b.Hands[1].Add(Card.Overflow);int draws=0;
- for(int g=0;g<6&&b.ChooseBot(out bi,out bt);g++){if(Battle.IsDraw(b.Hands[1][bi]))draws++;b.Play(1,bi,bt);}
- Check(draws==1,"bot plays at most one draw card per action turn");
+ // Draw cards may be played multiple times per action turn; Buffer's card-by-card Inject lock remains separate.
+ b=Empty();b.Hands[0].Add(Card.Buffer);b.Hands[0].Add(Card.Buffer);b.SaveAction();Check(b.Play(0,0,0)&&b.Play(0,0,0),"multiple Buffer cards can be played in one action turn");
+ b=Empty();b.Hands[0].Add(Card.Buffer);b.Hands[0].Add(Card.Overflow);b.SaveAction();Check(b.Play(0,0,0),"Buffer can be played first");int ov=b.Hands[0].IndexOf(Card.Overflow);Check(ov>=0&&b.CanPlay(0,ov,0)&&b.Play(0,ov,0),"Overflow can also be played during the same action turn");Check(!b.Undo(),"draw effects retain non-undoable behavior");
+ b=Empty();b.Attacker=1;b.Hands[1].Add(Card.Buffer);b.Hands[1].Add(Card.Buffer);int draws=0;
+ for(int g=0;g<6&&b.ChooseBot(out bi,out bt);g++){if(b.Hands[1][bi]==Card.Buffer)draws++;b.Play(1,bi,bt);}
+ Check(draws>=2,"bot may play multiple Buffer cards in one action turn");
  Console.WriteLine("TOTAL "+count);
  }
 }

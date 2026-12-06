@@ -4,8 +4,9 @@ using UnityEngine.UI;
 using TMPro;
 namespace Breach.UI {
  public sealed class CardView:MonoBehaviour,IPointerEnterHandler,IPointerExitHandler,IPointerClickHandler,IBeginDragHandler,IDragHandler,IEndDragHandler {
-  public Card card;[System.NonSerialized]public BattleController controller;[System.NonSerialized]public int index;bool dragging;Vector2 grabLocal;PointerEventData pointer;int previewTarget=-1;float lift=1,over;GameObject injectBadge;
+  public Card card;[System.NonSerialized]public BattleController controller;[System.NonSerialized]public int index;bool dragging;Vector2 grabLocal;PointerEventData pointer;int previewTarget=-1;float lift=1,over;GameObject injectBadge,bufferLockBadge;
   public void SetInjectEffect(bool enabled){if(enabled&&card!=Card.Inject&&!injectBadge){var badge=Ui.Rect("기본 코드 주입 배지",transform,68,8,50,15);var bg=badge.gameObject.AddComponent<Image>();bg.color=new Color(.015f,.12f,.16f,.96f);bg.raycastTarget=false;var label=Ui.Text("주입 모드",badge,0,0,50,15,"INJECT",controller?controller.font:null,7,Ui.Cyan);label.alignment=TextAlignmentOptions.Center;label.textWrappingMode=TextWrappingModes.NoWrap;injectBadge=badge.gameObject;}if(injectBadge)injectBadge.SetActive(enabled&&card!=Card.Inject);}
+  public void SetBufferInjectLocked(bool locked){if(locked&&!bufferLockBadge){var badge=Ui.Rect("Inject 전환 잠금 배지",transform,4,8,58,15);var bg=badge.gameObject.AddComponent<Image>();bg.color=new Color(.15f,.1f,.025f,.96f);bg.raycastTarget=false;var label=Ui.Text("전환 잠금",badge,0,0,58,15,"주입 잠금",controller?controller.font:null,6.5f,new Color32(255,196,56,255));label.alignment=TextAlignmentOptions.Center;label.textWrappingMode=TextWrappingModes.NoWrap;bufferLockBadge=badge.gameObject;}if(bufferLockBadge)bufferLockBadge.SetActive(locked);}
   public void OnPointerEnter(PointerEventData e){if(controller&&!dragging)controller.Hover(index);}
   public void OnPointerExit(PointerEventData e){if(controller&&!dragging)controller.Hover(-1);}
   // Right-click switches between the card's own effect and basic code injection; double-click still opens its details.

@@ -7,7 +7,7 @@ namespace Breach {
  public static class Cards {
   public static readonly string[] Names={"코드 주입","라우팅 변경","버퍼 적재","제로데이","방화벽","버퍼 오버플로"};
   public static readonly string[] English={"INJECT","REROUTE","BUFFER","ZERO-DAY","FIREWALL","OVERFLOW"};
-  public static readonly string[] Description={"채널 하나를 공격합니다.\n같은 채널에 겹쳐 내면 세기가 더해집니다.","가로줄을 놓거나 부숩니다.\n패킷이 지나는 길이 바뀝니다.","카드를 2장 뽑습니다.","권한 상승 - 코드 주입\n채널 하나를 공격합니다.\n상대 공격과 부딪혀도 지워지지 않고 통과합니다.","권한 상승 - 라우팅 변경\n채널 하나를 이번 턴 막습니다.\n그 채널에서 나가거나 들어오는 패킷은\n양쪽 다 사라집니다.","권한 상승 - 버퍼 적재\n카드를 4장 뽑습니다."};
+  public static readonly string[] Description={"채널 하나를 공격합니다.\n같은 채널에 겹쳐 내면 세기가 더해집니다.","가로줄을 놓거나 부숩니다.\n패킷이 지나는 길이 바뀝니다.","카드를 1장 뽑습니다.\n이 카드로 뽑은 카드는 이번 턴 기본 코드 주입으로 바꿀 수 없습니다.","권한 상승 - 코드 주입\n채널 하나를 공격합니다.\n상대 공격과 부딪혀도 지워지지 않고 통과합니다.","권한 상승 - 라우팅 변경\n채널 하나를 이번 턴 막습니다.\n그 채널에서 나가거나 들어오는 패킷은\n양쪽 다 사라집니다.","권한 상승 - 버퍼 적재\n카드를 4장 뽑습니다."};
   public static bool Enhanced(Card c){return c>=Card.ZeroDay;}
  }
  public struct Secret {public int Owner,Target;public Card Card;public Secret(int owner,Card card,int target){Owner=owner;Card=card;Target=target;}}
@@ -26,48 +26,47 @@ namespace Breach {
   public static int Color(int target){return target/6;}
   public static int RungTarget(int slot,int color){return slot+6*color;}
   public List<Card>[] Hands={new List<Card>(),new List<Card>()};
+  public readonly List<bool>[] BufferInjectLocked={new List<bool>(),new List<bool>()};
   public List<Secret> Hidden=new List<Secret>();
   public int Round=1,Attacker,Phase,Winner=-1;public int Actor {get{return Phase==0?Attacker:1-Attacker;}}
-  // Rules v1.2 (user 11-26: "드로우 관련 카드는 한턴에 한번만 쓸수 있음.(드로우 관련 카드는 op이기 때문)"): BUFFER and OVERFLOW together,
-  // once per own action turn (attack turn and defense turn each). Reset whenever the action turn changes.
-  public bool DrawUsed;
   public static bool IsDraw(Card c){return c==Card.Buffer||c==Card.Overflow;}
   uint random;readonly List<Snapshot> history=new List<Snapshot>();
-  sealed class Snapshot {public int[,] Power,Zero;public bool[,] Pierce;public int[] Rungs,Owners,Riders;public List<Card>[] Hands;public List<Secret> Hidden;public uint Random;}
+  sealed class Snapshot {public int[,] Power,Zero;public bool[,] Pierce;public int[] Rungs,Owners,Riders;public List<Card>[] Hands;public List<bool>[] BufferInjectLocked;public List<Secret> Hidden;public uint Random;}
   public Battle(uint seed,int attacker=-1){random=seed==0?1:seed;Attacker=attacker<0?Next(2):attacker;for(int p=0;p<2;p++){for(int c=0;c<3;c++)Health[p,c]=1;Draw(p,3);Draw(p,1);}SaveAction();}
   public int Next(int max){random^=random<<13;random^=random>>17;random^=random<<5;return (int)(random%(uint)max);}
   // Draw record (week 12 deck view, read only for the rules): every card that actually entered each hand, oldest first.
   public readonly List<Card>[] Drawn={new List<Card>(),new List<Card>()};
   public static readonly int[] Weights={0,5,3,1,1,1};public const int WeightSum=11;
-  public void Draw(int player,int count){int[] weights=Weights;for(int i=0;i<count&&Hands[player].Count<5;i++){int r=Next(WeightSum);for(int c=0;c<6;c++){r-=weights[c];if(r<0){Hands[player].Add((Card)c);Drawn[player].Add((Card)c);break;}}}}
+  public void Draw(int player,int count,bool bufferLocked=false){SyncBufferLocks(player);int[] weights=Weights;for(int i=0;i<count&&Hands[player].Count<5;i++){int r=Next(WeightSum);for(int c=0;c<6;c++){r-=weights[c];if(r<0){Hands[player].Add((Card)c);BufferInjectLocked[player].Add(bufferLocked);Drawn[player].Add((Card)c);break;}}}}
+  void SyncBufferLocks(int player){while(BufferInjectLocked[player].Count>Hands[player].Count)BufferInjectLocked[player].RemoveAt(BufferInjectLocked[player].Count-1);while(BufferInjectLocked[player].Count<Hands[player].Count)BufferInjectLocked[player].Add(false);}
+  public bool IsBufferInjectLocked(int player,int index){if(player<0||player>1||index<0||index>=Hands[player].Count)return false;SyncBufferLocks(player);return BufferInjectLocked[player][index];}
   // Turn start: nothing before this point can be undone. Each Play pushes one step;
   // a draw reveals new cards, so it locks itself and every earlier step.
   public void SaveAction(){history.Clear();}
-  Snapshot Capture(){return new Snapshot{Power=(int[,])Power.Clone(),Zero=(int[,])Zero.Clone(),Pierce=(bool[,])Pierce.Clone(),Rungs=(int[])Rungs.Clone(),Owners=(int[])RungOwners.Clone(),Riders=(int[])RungRiders.Clone(),Hands=Hands.Select(h=>new List<Card>(h)).ToArray(),Hidden=new List<Secret>(Hidden),Random=random};}
+  Snapshot Capture(){return new Snapshot{Power=(int[,])Power.Clone(),Zero=(int[,])Zero.Clone(),Pierce=(bool[,])Pierce.Clone(),Rungs=(int[])Rungs.Clone(),Owners=(int[])RungOwners.Clone(),Riders=(int[])RungRiders.Clone(),Hands=Hands.Select(h=>new List<Card>(h)).ToArray(),BufferInjectLocked=BufferInjectLocked.Select(h=>new List<bool>(h)).ToArray(),Hidden=new List<Secret>(Hidden),Random=random};}
   public bool CanUndo {get{return Phase<2&&Winner==-1&&history.Count>0;}}
   public int UndoSteps {get{return history.Count;}}
-  public bool Undo(){if(!CanUndo)return false;var snapshot=history[history.Count-1];history.RemoveAt(history.Count-1);Power=(int[,])snapshot.Power.Clone();Zero=(int[,])snapshot.Zero.Clone();Pierce=(bool[,])snapshot.Pierce.Clone();Rungs=(int[])snapshot.Rungs.Clone();RungOwners=(int[])snapshot.Owners.Clone();RungRiders=(int[])snapshot.Riders.Clone();Hands=snapshot.Hands.Select(h=>new List<Card>(h)).ToArray();Hidden=new List<Secret>(snapshot.Hidden);random=snapshot.Random;return true;}
+  public bool Undo(){if(!CanUndo)return false;var snapshot=history[history.Count-1];history.RemoveAt(history.Count-1);Power=(int[,])snapshot.Power.Clone();Zero=(int[,])snapshot.Zero.Clone();Pierce=(bool[,])snapshot.Pierce.Clone();Rungs=(int[])snapshot.Rungs.Clone();RungOwners=(int[])snapshot.Owners.Clone();RungRiders=(int[])snapshot.Riders.Clone();Hands=snapshot.Hands.Select(h=>new List<Card>(h)).ToArray();for(int p=0;p<2;p++)BufferInjectLocked[p]=new List<bool>(snapshot.BufferInjectLocked[p]);Hidden=new List<Secret>(snapshot.Hidden);random=snapshot.Random;return true;}
   public bool CanPlay(int owner,int index,int target){return CanPlay(owner,index,target,false);}
   public bool CanPlay(int owner,int index,int target,bool useInject){
    if(Winner!=-1||Phase>=2||owner!=Actor||index<0||index>=Hands[owner].Count)return false;
+   if(useInject&&IsBufferInjectLocked(owner,index))return false;
    Card c=useInject?Card.Inject:Hands[owner][index];
    if(c==Card.Inject||c==Card.ZeroDay)return target>=0&&target<3&&Health[owner,target]>0;
    if(c==Card.Firewall)return target>=0&&target<3;
    if(c==Card.Reroute){if(target<0||target>=18)return false;int slot=Slot(target);if(Rungs[slot/2]==-1)return true;return Rungs[slot/2]==slot%2&&Color(target)==0;}
-   if(IsDraw(c))return !DrawUsed;
    return true;
   }
   public bool Play(int owner,int index,int target){return Play(owner,index,target,false);}
-  public bool Play(int owner,int index,int target,bool useInject){if(!CanPlay(owner,index,target,useInject))return false;history.Add(Capture());Card c=useInject?Card.Inject:Hands[owner][index];Hands[owner].RemoveAt(index);
-   if(IsDraw(c))DrawUsed=true; // a draw clears history below, so undo can never give the turn's draw back
+  public bool Play(int owner,int index,int target,bool useInject){if(!CanPlay(owner,index,target,useInject))return false;SyncBufferLocks(owner);history.Add(Capture());Card c=useInject?Card.Inject:Hands[owner][index];Hands[owner].RemoveAt(index);BufferInjectLocked[owner].RemoveAt(index);
    // Draw cards draw at once (OVERFLOW stays face down until resolve, but its draw is not deferred).
    if(c==Card.Overflow){Hidden.Add(new Secret(owner,c,target));Draw(owner,4);history.Clear();return true;}
    if(Cards.Enhanced(c))Hidden.Add(new Secret(owner,c,target));
    else if(c==Card.Inject)Power[owner,target]++;
    else if(c==Card.Reroute){int slot=Slot(target),row=slot/2,color=Color(target);if(Rungs[row]!=-1)LastRemovedRider=RungRiders[row];Rungs[row]=Rungs[row]==-1?slot%2:-1;RungOwners[row]=Rungs[row]<0?-1:owner;RungRiders[row]=Rungs[row]<0?-1:color==Mine?owner:color==Theirs?1-owner:-1;}
-   else {Draw(owner,2);history.Clear();}return true;
+   else {Draw(owner,1,true);history.Clear();}return true;
   }
-  public void EndAction(){if(Winner!=-1||Phase>=2)return;Phase++;DrawUsed=false;if(Phase==1)SaveAction();}
+  public void EndAction(){if(Winner!=-1||Phase>=2)return;int owner=Actor;for(int i=0;i<BufferInjectLocked[owner].Count;i++)BufferInjectLocked[owner][i]=false;Phase++;if(Phase==1)SaveAction();}
   public Packet Route(int owner,int start){var p=new Packet{Owner=owner,Start=start,Power=Power[owner,start],Initial=Power[owner,start],Pierce=Pierce[owner,start],Zero=Math.Min(Zero[owner,start],Power[owner,start])};int lane=start;
    p.Cells.Add(new Cell(owner==0?3:-1,lane));
    for(int k=0;k<3;k++){int row=owner==0?2-k:k;p.Cells.Add(new Cell(row,lane));int edge=Rungs[row];if(edge>=0&&(RungRiders[row]<0||RungRiders[row]==owner)&&(lane==edge||lane==edge+1)){lane=lane==edge?edge+1:edge;p.Cells.Add(new Cell(row,lane));}}
@@ -91,7 +90,7 @@ namespace Breach {
   }
   void AccumulateHit(int owner,int channel,int amount,Resolution r,int[,] damage){if(r.Before[owner,channel]<=0)return;int over=Math.Max(0,amount-r.Before[owner,channel]);damage[owner,channel]+=amount;r.Events.Add((owner==0?"내":"상대")+" 서버 "+(channel+1)+" · 피해 "+amount);int splash=over/2;if(splash>0){if(channel>0)damage[owner,channel-1]+=splash;if(channel<2)damage[owner,channel+1]+=splash;}}
   public int Alive(int player){int n=0;for(int c=0;c<3;c++)if(Health[player,c]>0)n++;return n;}
-  public void NextRound(){if(Winner!=-1)return;if(Phase!=2)throw new InvalidOperationException("Resolve before next round");Round++;Attacker=1-Attacker;Phase=0;DrawUsed=false;Array.Clear(Walls,0,3);for(int p=0;p<2;p++)Draw(p,1+3-Alive(p));SaveAction();}
+  public void NextRound(){if(Winner!=-1)return;if(Phase!=2)throw new InvalidOperationException("Resolve before next round");Round++;Attacker=1-Attacker;Phase=0;Array.Clear(Walls,0,3);for(int p=0;p<2;p++)Draw(p,1+3-Alive(p));SaveAction();}
   // Evaluate only the public board. Since v1.1 (user 11-22) every placed card is public, including the
   // opponent's security cards; the opponent's hand is still absent. Resolving these copies uses the same
   // collision, piercing, firewall and splash rules as play, without touching RNG.
@@ -134,15 +133,15 @@ namespace Breach {
    index=-1;target=0;useInject=false;if(Actor!=1||Phase>=2||Winner!=-1)return false;
    float before=BotValue(-1,0),best=0;bool clogged=Hands[1].Count>=4&&!Hands[1].Any(h=>h==Card.Inject||h==Card.ZeroDay);var choices=new List<int[]>();
    for(int i=0;i<Hands[1].Count;i++){
-    Card original=Hands[1][i];int modes=allowInject&&original!=Card.Inject?2:1;
+    Card original=Hands[1][i];int modes=allowInject&&original!=Card.Inject&&!IsBufferInjectLocked(1,i)?2:1;
     for(int m=0;m<modes;m++){
      bool inject=m==1;Card card=inject?Card.Inject:original;int count=card==Card.Reroute?18:(card==Card.Buffer||card==Card.Overflow?1:3);
      for(int t=0;t<count;t++){
       if(!CanPlay(1,i,t,inject))continue;float score;
       if(card==Card.Buffer||card==Card.Overflow){
        int slots=Math.Max(0,5-(Hands[1].Count-1));
-       int gain=Math.Min(slots,card==Card.Buffer?2:4)-1;
-       score=gain>0?gain*(card==Card.Buffer?2.5f:1.5f):-.5f;
+       int gain=Math.Min(slots,card==Card.Buffer?1:4)-1;
+       score=card==Card.Buffer?(slots>0?.05f:-.5f):gain>0?gain*1.5f:-.5f;
       }else{
        score=BotValue(i,t,inject)-before-(Cards.Enhanced(card)?.65f:.2f);
        if(card==Card.Reroute){var v=BotView();float s0=Setup(v);v.Play(1,i,t,inject);score+=SetupWeight*(Setup(v)-s0);}

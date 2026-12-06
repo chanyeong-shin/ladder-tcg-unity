@@ -4,16 +4,12 @@ using UnityEngine;
 using UnityEngine.UI;
 
 namespace Breach.UI {
- // Week 12 hand items (계획/Unity_12주차_적용목록.md 7, 12):
+ // Week 12 hand items (계획/Unity_12주차_적용목록.md 7):
  //  - 07_handlimit.js "segments" + dissolve: MY HAND 5-segment bar left of the hand (174,905, 400 wide). A draw that finds the hand full
  //    flies from the deck to 922,640, shakes red (.4-.75 s), then breaks into 6 x 10 tiles from the bottom row up, each running off along
  //    a circuit trace (.6 s per tile); the warning sits in the status label's place (1459,795, 287 wide) for 2.6 s.
  //    The red card is the HTML's tint canvas (sepia(1) saturate(6) hue-rotate(-50deg) brightness(.9)) exported once from Chrome
  //    (Resources/CardFx_BackRed.png), and the 60 tiles are one mesh, so no frame pays for a filter (the HTML's 7 fps bug).
- //  - 12_drawlimit.js "lock": rules v1.2 (Battle.DrawUsed). A draw card I cannot play this turn: grayscale(.6) brightness(.6) (40% darker),
- //    a gold hex lock badge and "다음 턴" in the middle. Dragging it onto the socket/board: the socket shows a glitching "ERROR" and
- //    "DRAW 1 / 1" for .8 s and the card snaps back to the hand (BattleController.RejectCard); the status place shows the reason.
- //    The badge goes when my next action turn starts (no text; user 11-26), with one cyan outline pulse (.8 s) like the HTML.
  public sealed class HandFx : MonoBehaviour {
   BattleController c; float now; RectTransform under, over;
   Shape box, boxLine; TMP_Text label; readonly Shape[] segs = new Shape[5], segLines = new Shape[5]; FxPainter segGlow;
@@ -25,7 +21,6 @@ namespace Breach.UI {
   public bool WarningShown { get { return cover && cover.gameObject.activeSelf; } }
   public string WarningText { get { return warnText ? warnText.text : ""; } }
   public string HandLabel { get { return label ? label.text : ""; } }
-  public bool DrawLocked { get { return locked; } }
   public static readonly Rect Deck = new Rect(1542, 390, 120, 192), Lost = new Rect(922, 640, 126, 201.6f);
   public static readonly Color Red = C(255, 59, 87), Gold = C(255, 196, 56), Cyan = C(56, 217, 255), Dim = C(110, 150, 165), Line = C(51, 102, 115);
   static Color C(float r, float g, float b, float a = 1) { return new Color(r / 255, g / 255, b / 255, a); }
@@ -82,13 +77,8 @@ namespace Breach.UI {
   void Update() {
    now += Time.unscaledDeltaTime * FxClock.Scale;
    var s = c.State; if (s == null) return;
-   // lock: follows Battle.DrawUsed during my action turn, kept until my next action turn
-   if (s.Actor == 0 && s.Phase < 2 && s.Winner == -1 && s.DrawUsed != locked) { if (!s.DrawUsed && locked) unlockT = now; locked = s.DrawUsed; lockT = now; }
-   LockAmount = locked ? OutQ((now - lockT) / .3f) : (lockT < 0 ? 0 : 1 - OutQ((now - lockT) / .3f));
-   ApplyLocks();
    ApplyHand(s);
    ApplyLost();
-   ApplyReject();
   }
 
   void ApplyHand(Battle s) {
@@ -105,12 +95,9 @@ namespace Breach.UI {
     segs[k].color = k < n ? col : C(56, 217, 255, .06f); if (k < n) segGlow.SoftRect(x, segY, 66.797f, 10, 8, A(col, .5f));
    }
    segGlow.End();
-   // status place: draw-lock reason (from the drag start + .2 s, 2.4 s, fade .15 / .3) or the full-hand warning (lk .4 - 3)
-   float m = now - msgT, msg = m >= .2f && m < 2.6f ? Mathf.Min(1, (m - .2f) / .15f, (2.6f - m) / .3f) : 0;
-   bool lockMsg = msg > 0 && msgT >= lostT;
-   bool show = lockMsg || warn; if (cover.gameObject.activeSelf != show) cover.gameObject.SetActive(show);
-   if (lockMsg) { warnText.text = "드로우 카드는 한 턴에 1장만 낼 수 있습니\n다"; warnText.alpha = msg; }
-   else if (warn) { warnText.text = "손패가 가득 차(5/5) 이번 드로우 " + lostN + "장을 받\n지 못했습니다"; warnText.alpha = 1; }
+   // The status overlay is reserved for draws rejected by the hand cap.
+   if (cover.gameObject.activeSelf != warn) cover.gameObject.SetActive(warn);
+   if (warn) { warnText.text = "손패가 가득 차(5/5) 이번 드로우 " + lostN + "장을 받\n지 못했습니다"; warnText.alpha = 1; }
   }
   static void Size(Graphic g, float w, float h) { g.rectTransform.sizeDelta = new Vector2(w, h); g.SetVerticesDirty(); }
 

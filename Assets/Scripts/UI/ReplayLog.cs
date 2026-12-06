@@ -96,7 +96,7 @@ namespace Breach.UI {
    var b = new Battle(7, 0); log.Clear(); Resolution final = null;
    foreach (var h in b.Hands) h.Clear(); b.Drawn[0].Clear(); b.Drawn[1].Clear();
    log.Round(b, "접속 완료 · 내 공격 턴");
-   void Play(int o, Card c, int target) { b.Hands[o].Clear(); b.Hands[o].Add(c); b.DrawUsed = false; if (!b.Play(o, 0, target)) throw new System.Exception("script play failed " + c); log.Action(b, o, c, target, o == 0 ? "나 · " + Cards.Names[(int)c] : "상대 · " + Cards.Names[(int)c] + (Cards.Enhanced(c) ? " (발동 때 적용)" : "")); }
+   void Play(int o, Card c, int target) { b.Hands[o].Clear(); b.Hands[o].Add(c); if (!b.Play(o, 0, target)) throw new System.Exception("script play failed " + c); log.Action(b, o, c, target, o == 0 ? "나 · " + Cards.Names[(int)c] : "상대 · " + Cards.Names[(int)c] + (Cards.Enhanced(c) ? " (발동 때 적용)" : "")); }
    int Rung(int row, int edge, int rider, int o) { return Battle.RungTarget(row * 2 + edge, rider < 0 ? Battle.Both : rider == o ? Battle.Mine : Battle.Theirs); }
    void Resolve() { b.EndAction(); log.BeforeResolve(b); final = b.Resolve(); log.AfterResolve(b, final); }
    void Next() { b.NextRound(); log.Round(b, "ROUND " + b.Round + " · " + (b.Attacker == 0 ? "내" : "상대") + " 공격 턴"); }

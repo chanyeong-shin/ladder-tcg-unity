@@ -210,7 +210,7 @@ namespace Breach.UI
             for (int i = 0; i < Mathf.Min(State.Hands[0].Count, visibleLimit); i++)
             {
                 var view = Instantiate(cardPrefabs[(int)State.Hands[0][i]], hand);
-                view.gameObject.SetActive(true); view.controller = this; view.index = i; view.SetInjectEffect(handInjectModes[i]); cards.Add(view);
+                view.gameObject.SetActive(true); view.controller = this; view.index = i; view.SetInjectEffect(handInjectModes[i]); view.SetBufferInjectLocked(State.IsBufferInjectLocked(0, i)); cards.Add(view);
             }
             LayoutHand(-1, true);
         }
@@ -227,6 +227,7 @@ namespace Breach.UI
         public void ToggleInjectMode(int index)
         {
             if (!CanInput || index < 0 || index >= State.Hands[0].Count || State.Hands[0][index] == Card.Inject) return;
+            if (State.IsBufferInjectLocked(0, index)) { statusLabel.text = "버퍼 적재로 뽑은 카드는 이번 턴에 기본 코드 주입으로 바꿀 수 없습니다."; return; }
             SyncHandInjectModes(); handInjectModes[index] = !handInjectModes[index];
             if (index < cards.Count && cards[index]) cards[index].SetInjectEffect(handInjectModes[index]);
             if (selected == index) { ClearPreview(); RefreshTargets(); }
@@ -245,7 +246,6 @@ namespace Breach.UI
         public static Rect HandRect(int n, int hovered, int i) { float total = n * 126 + (n - 1) * 12 + (hovered >= 0 ? 75.6f : 0), x = 982 - total / 2; for (int k = 0; k < i; k++) x += 126 * (k == hovered ? 1.6f : 1) + 12; float s = i == hovered ? 1.6f : 1; return new Rect(x, 1064 - 201.6f * s, 126 * s, 201.6f * s); }
         public static readonly Rect BoardRect = new Rect(582, 129, 800, 716), SocketDropRect = new Rect(173, 347, 332, 322);
         public bool OverBoard(Vector2 screen) { Vector2 p; RectTransformUtility.ScreenPointToLocalPointInRectangle(stage, screen, null, out p); p.y = -p.y; return BoardRect.Contains(p); }
-        bool DrawLocked(int index) { return State != null && index >= 0 && index < State.Hands[0].Count && Battle.IsDraw(EffectiveCardAt(index)) && State.DrawUsed && State.Actor == 0; }
         public void LayoutHand(int index, bool instant = false) { hover = index; if (handTween != null) StopCoroutine(handTween); handTween = StartCoroutine(HandMotion(index, instant)); }
         IEnumerator HandMotion(int index, bool instant)
         {
@@ -259,7 +259,7 @@ namespace Breach.UI
         // Week 12 item 4: a click no longer selects (CardView.OnPointerClick opens the zoom instead). Select stays as the entry the checks
         // and BeginDrag use for "this card is picked up", followed by Use(target).
         public void Select(int index) { if (!CanInput || index < 0 || index >= cards.Count) return; selected = selected == index ? -1 : index; if (selected >= 0) hold.Show(); else hold.Hide(); LayoutHand(selected); RefreshTargets(); }
-        public void BeginDrag(CardView v) { if (!CanInput) return; if (handTween != null) StopCoroutine(handTween); ClearPreview(); hold.Show(); selected = v.index; if (DrawLocked(v.index)) handFx.LockedDrag(); dragging = true; dragScreenSet = false; dragged = v; v.transform.SetParent(stage, false); v.transform.SetAsLastSibling(); var g = v.GetComponent<CanvasGroup>(); if (!g) g = v.gameObject.AddComponent<CanvasGroup>(); /* 11-27: a card that came back to the hand already has one -> AddComponent returned null (NullReferenceException on the second drag) */ g.blocksRaycasts = false; RefreshTargets(); }
+        public void BeginDrag(CardView v) { if (!CanInput) return; if (handTween != null) StopCoroutine(handTween); ClearPreview(); hold.Show(); selected = v.index; dragging = true; dragScreenSet = false; dragged = v; v.transform.SetParent(stage, false); v.transform.SetAsLastSibling(); var g = v.GetComponent<CanvasGroup>(); if (!g) g = v.gameObject.AddComponent<CanvasGroup>(); /* 11-27: a card that came back to the hand already has one -> AddComponent returned null (NullReferenceException on the second drag) */ g.blocksRaycasts = false; RefreshTargets(); }
         // --- week 13 drop hint (DropTargetFx) ---------------------------------------------------------------------------------
         // CardView.OnDrag calls AmmoDropTarget with every pointer move (real or a check's PointerEventData), so the last drag
         // position is remembered there; DropTargetFx reads it in stage pixels (y down).
@@ -277,31 +277,12 @@ namespace Breach.UI
             if (CanInput && index >= 0 && index < State.Hands[0].Count)
             {
                 Card c = EffectiveCardAt(index);
-                if (DrawLocked(index) && (BoardRect.Contains(p) || SocketDropRect.Contains(p))) { selected = -1; StartCoroutine(RejectCard(v, index)); return; }
                 if (c == Card.Reroute) { rung = true; for (int t = 0; t < 6; t++) if (new Rect(LaneX[t % 2] + 10, RowY[t / 2] - 42, 260, 84).Contains(p)) { target = t; break; } }
                 else if (c == Card.Buffer || c == Card.Overflow) { if (new Rect(582, 129, 800, 716).Contains(p) || new Rect(173, 347, 332, 322).Contains(p)) target = 0; }
                 else if (c == Card.Inject || c == Card.ZeroDay) target = ammoTarget; else if (new Rect(582, 129, 800, 716).Contains(p)) target = Enumerable.Range(0, 3).OrderBy(i => Mathf.Abs(p.x - LaneX[i])).First();
             }
             if (target >= 0 && CanPlayHandCard(index, target)) { fromDrop = true; if (v) { v.gameObject.SetActive(false); Destroy(v.gameObject); } Use(target, rung); return; }
             selected = -1; StartCoroutine(ReturnCard(v));
-        }
-        // 12_drawlimit.js snap: the card returns from where it was dropped in .5 s (outQ) with a sideways shake for the first .15 s
-        // (x + sin(80k) * 10 while k < .3); the socket shows ERROR (HandFx.Reject) and the badge blinks.
-        IEnumerator RejectCard(CardView view, int index)
-        {
-            busy = true; hold.Hide(); ClearPreview(); RefreshTargets(); handFx.Reject(); statusLabel.text = "드로우 카드는 한 턴에 1장만 낼 수 있습니다";
-            if (view)
-            {
-                var rect = (RectTransform)view.transform; float s0 = rect.localScale.x; Vector2 c0 = new Vector2(rect.anchoredPosition.x, -rect.anchoredPosition.y) + new Vector2(63, 100.8f) * s0;
-                var home = HandRect(cards.Count, -1, Mathf.Clamp(index, 0, Mathf.Max(0, cards.Count - 1))); Vector2 c1 = home.center;
-                for (float t = 0; t < .5f; t += Time.unscaledDeltaTime * FxClock.Scale)
-                {
-                    float k = Mathf.Clamp01(t / .5f), e = 1 - Mathf.Pow(1 - k, 3), s = Mathf.Lerp(s0, 1, e); Vector2 m = Vector2.Lerp(c0, c1, e) + new Vector2(k < .3f ? Mathf.Sin(k * 80) * 10 : 0, 0);
-                    rect.localScale = Vector3.one * s; rect.anchoredPosition = new Vector2(m.x - 63 * s, -(m.y - 100.8f * s)); yield return null;
-                }
-                view.transform.SetParent(hand, false);
-            }
-            LayoutHand(-1, true); busy = false; fromDrop = false; Render();
         }
         IEnumerator ReturnCard(CardView view) { busy = true; hold.Hide(); ClearPreview(); RefreshTargets(); if (view) view.transform.SetParent(hand, false); LayoutHand(-1); yield return new WaitForSecondsRealtime(.18f); busy = false; fromDrop = false; Render(); statusLabel.text = "배치 취소 · 손패로 돌아왔습니다."; }
         public void RefreshTargets()
@@ -361,7 +342,7 @@ namespace Breach.UI
             }
             SyncHandInjectModes();
             Replay.Action(State, owner, effectCard, target, owner == 0 ? "나 · " + Cards.Names[(int)effectCard] : "상대 · " + Cards.Names[(int)effectCard] + (Cards.Enhanced(effectCard) ? " (발동 때 적용)" : ""));
-            int lost = owner == 0 ? Mathf.Max(0, (effectCard == Card.Buffer ? 2 : effectCard == Card.Overflow ? 4 : 0) - (State.Hands[0].Count - mineBefore)) : 0;
+            int lost = owner == 0 ? Mathf.Max(0, (effectCard == Card.Buffer ? 1 : effectCard == Card.Overflow ? 4 : 0) - (State.Hands[0].Count - mineBefore)) : 0;
             if (owner == 0) { if (State.UndoSteps == 0) undoLogMarks.Clear(); else undoLogMarks.Add(logMark); }
             bool enemyAttack = owner == 1; // all bot actions are shown as they are taken (user 11-22)
             busy = true; HoldDraws(mineBefore, enemyBefore); BuildHand(mineBefore); RefreshTargets();

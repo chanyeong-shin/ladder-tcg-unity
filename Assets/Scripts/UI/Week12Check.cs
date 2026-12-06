@@ -153,41 +153,30 @@ namespace Breach.UI {
    held.OnEndDrag(drag); yield return Await(() => c.Settled, "drag return"); if (failed) yield break;
    passed.Add("drag: over the board scale .6 alpha .4, off the board 1.6 / 1");
 
-   // item 12: hand [INJECT, BUFFER, OVERFLOW, REROUTE] like the HTML's [0, 2, 5, 1]; BUFFER goes, OVERFLOW locks
-   Fixture(0, 0); c.State.Hands[0].AddRange(new[] { Card.Inject, Card.Buffer, Card.Overflow, Card.Reroute }); c.State.SaveAction(); c.Render(); yield return null;
+   // Buffer locks only the card it drew from conversion to Inject; earlier cards remain switchable.
+   Fixture(0, 0); c.State.Hands[0].AddRange(new[] { Card.Reroute, Card.Buffer, Card.Overflow }); c.State.SaveAction(); c.Render(); yield return null;
    c.Select(1); c.Use(0, false);
    yield return Await(() => c.Settled, "buffer played"); if (failed) yield break;
-   yield return new WaitForSecondsRealtime(.4f);
-   int ovf = -1; for (int i = 0; i < c.HandViews.Count; i++) if (c.HandViews[i].card == Card.Overflow) ovf = i;
-   if (ovf < 0 || !fx.DrawLocked || fx.LockAmount < .999f || !c.HandViews[ovf].GetComponent<DrawLockView>()) { Fail("OVERFLOW not locked after BUFFER (v1.2)"); yield break; }
-   moments.Add("lock hand=" + string.Join(",", c.State.Hands[0]) + " overflow index=" + ovf);
-   FxClock.Scale = 0; yield return Shot("w12-lock"); FxClock.Scale = 1;
-   int before = c.State.Hands[0].Count, hidden = c.State.Hidden.Count;
-   held = c.HandViews[ovf]; drag = new PointerEventData(EventSystem.current) { position = Center(held) };
-   held.OnBeginDrag(drag); drag.position = Screen(337, 499); held.OnDrag(drag); yield return new WaitForSecondsRealtime(.4f);
-   held.OnEndDrag(drag); yield return null;
-   if (c.State.Hands[0].Count != before || c.State.Hidden.Count != hidden || fx.RejectTime > .2f) { Fail("Locked OVERFLOW was not rejected"); yield break; }
-   foreach (float r in new[] { .1f, .5f }) {
-    yield return Await(() => fx.RejectTime >= r, "reject " + r); if (failed) yield break;
-    FxClock.Scale = 0; yield return null; moments.Add("reject t=" + fx.RejectTime.ToString("0.000") + " status=" + (fx.WarningShown ? fx.WarningText.Replace("\n", "") : "-"));
-    yield return Shot("w12-reject-" + r.ToString("0.0")); FxClock.Scale = 1;
-   }
-   yield return Await(() => c.Settled, "reject return"); if (failed) yield break;
-   if (c.State.Hands[0].Count != before || c.HandViews.Count != before) { Fail("Rejected card did not come back"); yield break; }
-   // my next action turn: DrawUsed resets, the badge goes with one cyan outline pulse
-   c.State.DrawUsed = false; yield return Await(() => fx.LockAmount <= 0, "unlock"); if (failed) yield break;
-   if (c.HandViews.Any(v => v.card == Card.Overflow && v.transform.Find("잠금 배지") && v.transform.Find("잠금 배지").gameObject.activeSelf)) { Fail("Badge left after unlock"); yield break; }
-   passed.Add("draw lock: OVERFLOW locked after BUFFER, drop on the socket rejected (hand " + before + ", ERROR, snap back), badge gone when DrawUsed resets");
+   int locked = -1; for (int i = 0; i < c.HandViews.Count; i++) if (c.State.IsBufferInjectLocked(0, i)) locked = i;
+   if (locked < 0 || c.HandViews[locked].card == Card.Overflow) { Fail("Buffer-drawn card was not marked for conversion lock"); yield break; }
+   c.ToggleInjectMode(locked);
+   if (c.EffectiveCardAt(locked) != c.State.Hands[0][locked]) { Fail("Buffer-drawn card switched to Inject"); yield break; }
+   c.ToggleInjectMode(0);
+   if (c.EffectiveCardAt(0) != Card.Inject) { Fail("Existing Reroute card could not switch to Inject"); yield break; }
+   int ovf = c.State.Hands[0].IndexOf(Card.Overflow);
+   if (ovf < 0 || !c.State.CanPlay(0, ovf, 0)) { Fail("Multiple draw cards could not be played in one action turn"); yield break; }
+   c.Select(ovf); c.Use(0, false); yield return Await(() => c.Settled, "overflow played after Buffer"); if (failed) yield break;
+   passed.Add("Buffer draws one; only its drawn card is Inject-locked, existing cards remain switchable, and Overflow is still playable this turn");
 
-   // item 7: five cards [INJECT, REROUTE, INJECT, BUFFER, ZERO-DAY] like the HTML's IDS; BUFFER draws 2 into 4 -> 1 lost
-   Fixture(0, 0); c.State.Hands[0].AddRange(new[] { Card.Inject, Card.Reroute, Card.Inject, Card.Buffer, Card.ZeroDay }); c.State.SaveAction(); c.Render(); yield return null;
+   // item 7: full hand overflow animation, with the existing four-card draw effect
+   Fixture(0, 0); c.State.Hands[0].AddRange(new[] { Card.Inject, Card.Reroute, Card.Inject, Card.Overflow, Card.ZeroDay }); c.State.SaveAction(); c.Render(); yield return null;
    if (!fx.HandLabel.Contains("MY HAND   05") || !fx.HandLabel.Contains("FULL")) { Fail("MY HAND label: " + fx.HandLabel); yield break; }
    c.Select(3); c.Use(0, false);
    yield return Await(() => fx.LostTime >= 0 && fx.LostTime < 1, "lost draw"); if (failed) yield break;
    foreach (float lk in new[] { .2f, .6f, 1f, 1.4f, 2f }) {
     yield return Await(() => fx.LostTime >= lk, "lost " + lk); if (failed) yield break;
     FxClock.Scale = 0; yield return null; moments.Add("lost lk=" + fx.LostTime.ToString("0.000") + " hand=" + c.VisibleHandCount + " label=" + fx.HandLabel);
-    if (lk >= 1 && (!fx.WarningShown || !fx.WarningText.Contains("1장"))) { Fail("Full-hand warning missing"); yield break; }
+    if (lk >= 1 && (!fx.WarningShown || !fx.WarningText.Contains("3장"))) { Fail("Full-hand warning missing"); yield break; }
     yield return Shot("w12-lost-" + lk.ToString("0.0")); FxClock.Scale = 1;
    }
    yield return Await(() => c.Settled && fx.LostTime > 3.1f, "lost end"); if (failed) yield break;
@@ -290,7 +279,7 @@ namespace Breach.UI {
    yield return Shot(name); FxClock.Scale = 1;
   }
   void Fixture(int attacker, int phase) {
-   var s = c.State; s.Attacker = attacker; s.Phase = phase; s.Winner = -1; s.DrawUsed = false; s.Hidden.Clear(); Array.Clear(s.Power, 0, 6); Array.Clear(s.Walls, 0, 3); Array.Clear(s.Pierce, 0, 6);
+   var s = c.State; s.Attacker = attacker; s.Phase = phase; s.Winner = -1; s.Hidden.Clear(); Array.Clear(s.Power, 0, 6); Array.Clear(s.Walls, 0, 3); Array.Clear(s.Pierce, 0, 6);
    s.Hands[0].Clear(); s.Hands[1].Clear(); for (int i = 0; i < 3; i++) { s.Health[0, i] = s.Health[1, i] = 1; s.Rungs[i] = -1; s.RungOwners[i] = -1; s.RungRiders[i] = -1; }
   }
   IEnumerator Await(Func<bool> test, string name) { float until = Time.realtimeSinceStartup + 40; while (!test() && Time.realtimeSinceStartup < until) yield return null; if (!test()) Fail("Timeout " + name + " (card " + c.feedback.Phase + " " + c.feedback.Progress.ToString("0.00") + ")"); }
