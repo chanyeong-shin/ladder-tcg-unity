@@ -138,8 +138,9 @@ namespace Breach.UI
             // 12-07 소리 막대: 끌거나 누르면 바로 바뀐다(키보드 좌우도 됨)
             var soundLabel=Ui.Text("소리 글",panel,170,349,70,34,"소리",c.font,20,new Color(.68f,.81f,.85f));soundLabel.alignment=TextAlignmentOptions.Right;
             var bar=Ui.Rect("소리 막대",panel,262,349,260,34);var hit=bar.gameObject.AddComponent<Image>();hit.color=Color.clear;
-            Ui.Box("막대 바탕",bar,0,15,260,4,new Color(.25f,.35f,.4f));var fillArea=Ui.Rect("채움 칸",bar,0,15,260,4);var fill=Ui.Box("채움",fillArea,0,0,0,4,Ui.Cyan);
-            var handleArea=Ui.Rect("손잡이 칸",bar,0,0,260,34);var handle=Ui.Box("손잡이",handleArea,0,0,10,26,Color.white);handle.rectTransform.pivot=new Vector2(.5f,.5f);handle.rectTransform.anchoredPosition=new Vector2(0,-17);
+            Ui.Box("막대 바탕",bar,0,15,260,4,new Color(.25f,.35f,.4f));var fillArea=Ui.Rect("채움 칸",bar,0,15,260,4);var fill=Ui.Box("채움",fillArea,0,0,0,0,Ui.Cyan);
+            var handleArea=Ui.Rect("손잡이 칸",bar,0,0,260,34);var handle=Ui.Box("손잡이",handleArea,0,0,10,-8,Color.white);handle.rectTransform.pivot=new Vector2(.5f,.5f);handle.rectTransform.anchoredPosition=Vector2.zero;
+            // 12-07 Slider 는 손잡이 · 채움을 칸 높이로 세로로 늘린다(앵커 y 0~1). 높이는 sizeDelta 로 칸보다 얼마나 작은지만 준다: 손잡이 34-8=26, 채움 칸 4 그대로(전에는 60 · 8로 늘어남)
             var soundValue=Ui.Text("소리 값",panel,540,349,80,34,BgmPlayer.Percent(BgmPlayer.Master),c.font,20,new Color(.68f,.81f,.85f));soundValue.alignment=TextAlignmentOptions.Left;
             var slider=bar.gameObject.AddComponent<Slider>();slider.fillRect=fill.rectTransform;slider.handleRect=handle.rectTransform;slider.targetGraphic=handle;slider.direction=Slider.Direction.LeftToRight;slider.minValue=0;slider.maxValue=1;
             slider.SetValueWithoutNotify(BgmPlayer.Master);slider.onValueChanged.AddListener(v=>{BgmPlayer.SetMaster(v);soundValue.text=BgmPlayer.Percent(v);});
