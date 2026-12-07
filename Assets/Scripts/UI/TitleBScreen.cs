@@ -135,6 +135,14 @@ namespace Breach.UI
             focused=2;var panel=OpenModal("환경 설정");
             Button display=null;display=ModalButton(panel,Screen.fullScreen?"전체 화면 → 창 모드":"창 모드 → 전체 화면",140,()=>{bool full=!Screen.fullScreen;Screen.fullScreen=full;PlayerPrefs.SetInt("Fullscreen",full?1:0);if(!PlayerPrefs.HasKey("WindowWidth"))PlayerPrefs.SetInt("WindowWidth",1600);PlayerPrefs.Save();display.GetComponent<TMP_Text>().text=full?"전체 화면 → 창 모드":"창 모드 → 전체 화면";});
             int[] widths={1280,1600,1920};for(int i=0;i<3;i++){int width=widths[i];ModalButton(panel,width+" × "+(width*9/16),205+i*48,()=>{Screen.SetResolution(width,width*9/16,Screen.fullScreen);PlayerPrefs.SetInt("WindowWidth",width);PlayerPrefs.SetInt("Fullscreen",Screen.fullScreen?1:0);PlayerPrefs.Save();});}
+            // 12-07 소리 막대: 끌거나 누르면 바로 바뀐다(키보드 좌우도 됨)
+            var soundLabel=Ui.Text("소리 글",panel,170,349,70,34,"소리",c.font,20,new Color(.68f,.81f,.85f));soundLabel.alignment=TextAlignmentOptions.Right;
+            var bar=Ui.Rect("소리 막대",panel,262,349,260,34);var hit=bar.gameObject.AddComponent<Image>();hit.color=Color.clear;
+            Ui.Box("막대 바탕",bar,0,15,260,4,new Color(.25f,.35f,.4f));var fillArea=Ui.Rect("채움 칸",bar,0,15,260,4);var fill=Ui.Box("채움",fillArea,0,0,0,4,Ui.Cyan);
+            var handleArea=Ui.Rect("손잡이 칸",bar,0,0,260,34);var handle=Ui.Box("손잡이",handleArea,0,0,10,26,Color.white);handle.rectTransform.pivot=new Vector2(.5f,.5f);handle.rectTransform.anchoredPosition=new Vector2(0,-17);
+            var soundValue=Ui.Text("소리 값",panel,540,349,80,34,BgmPlayer.Percent(BgmPlayer.Master),c.font,20,new Color(.68f,.81f,.85f));soundValue.alignment=TextAlignmentOptions.Left;
+            var slider=bar.gameObject.AddComponent<Slider>();slider.fillRect=fill.rectTransform;slider.handleRect=handle.rectTransform;slider.targetGraphic=handle;slider.direction=Slider.Direction.LeftToRight;slider.minValue=0;slider.maxValue=1;
+            slider.SetValueWithoutNotify(BgmPlayer.Master);slider.onValueChanged.AddListener(v=>{BgmPlayer.SetMaster(v);soundValue.text=BgmPlayer.Percent(v);});
             ModalButton(panel,"돌아가기",410,CloseModal);EventSystem.current.SetSelectedGameObject(display.gameObject);
         }
         // 대기 때 4초마다 .15초 작은 글리치: 조리개가 어긋나고(TitleScope) 로고 청록·적 잔상이 다시 나온다(5차 E)

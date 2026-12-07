@@ -26,8 +26,10 @@ namespace Breach.UI {
    c = GetComponent<BattleController>(); Application.runInBackground = true; QualitySettings.vSyncCount = 0; Application.targetFrameRate = 60; ffmpeg = Arg("--ffmpeg");
    if (Arg("--demo-probe") != null) { dir = Arg("--demo-probe"); Directory.CreateDirectory(dir); yield return Probe(); Application.Quit(0); yield break; }
    dir = Arg("--demo-record"); Directory.CreateDirectory(dir); int keepPick = EffectPicker.Choice;
+   // 12-07 5분 판: --hold-scale 로 장면 사이 멈춤을 늘려 해설을 배속 없이 읽을 틈을 둔다. --demo-defeat 는 패배 장면만 따로 찍는다
+   if (Arg("--hold-scale") != null) holdScale = float.Parse(Arg("--hold-scale"), System.Globalization.CultureInfo.InvariantCulture);
    StartRecording(Path.Combine(dir, "take.mp4")); StartCoroutine(Watchdog());
-   IEnumerator script = Script(); bool ok = true;
+   IEnumerator script = Array.IndexOf(Environment.GetCommandLineArgs(), "--demo-defeat") >= 0 ? DefeatScript() : Script(); bool ok = true;
    while (true) { object cur; try { if (!script.MoveNext()) break; cur = script.Current; } catch (Exception e) { notes.Add("EXCEPTION " + e); ok = false; break; } yield return cur; }
    yield return StopRecording(); EffectPicker.Choice = keepPick;
    File.WriteAllText(Path.Combine(dir, "marks.txt"), string.Join("\n", marks));
@@ -81,10 +83,15 @@ namespace Breach.UI {
    EffectPicker.Choice = ActivateFx.Lockon;
    // 같은 채널에 한 장 더: 되돌린 코드 주입을 CH3 에 놓아 공격력이 쌓이는 것(1 → 2)을 보인다. 1라운드 힘겨루기(내 2 : 상대 1)가 여기서 나온다
    Mark("stack", true); d = Begin(Card.Inject); yield return Move(d, Stage(1262, 600), .9f); yield return Hold(.3f); d.view.OnEndDrag(d.e); yield return Until(() => c.Settled, "stack settled"); yield return Hold(1f); Mark("stack", false);
-   // 상대 방어 턴: 코드 주입 CH3 (방어 턴 행동은 발동 때까지 비공개)
+   // 12-07 5분 판: CH1 에도 코드 주입 1 → 상대도 CH1 에 1 을 내서 같은 힘끼리 둘 다 사라지는 충돌을 1라운드에 보인다
+   s = c.State; if (!s.Hands[0].Contains(Card.Inject)) { if (s.Hands[0].Count >= 5) s.Hands[0][s.Hands[0].Count - 1] = Card.Inject; else s.Hands[0].Add(Card.Inject); Commit(); yield return Hold(.4f); }
+   EffectPicker.Choice = ActivateFx.Hexes;
+   Mark("equal", true); d = Begin(Card.Inject); yield return Move(d, Stage(702, 600), .9f); yield return Hold(.3f); d.view.OnEndDrag(d.e); yield return Until(() => c.Settled, "equal settled"); yield return Hold(1f); Mark("equal", false);
+   EffectPicker.Choice = ActivateFx.Lockon;
+   // 상대 방어 턴: 코드 주입 CH3 · CH1 (방어 턴 행동은 발동 때까지 비공개)
    Mark("turn1", true); yield return EndMyAction(); Mark("turn1", false);
    // 24 배속: 상대가 카드를 내는 동안 누르고 있기(4배)
-   holdEnemyMove = true; Mark("enemydef", true); yield return EnemyTurn((Card.Inject, 2)); Mark("enemydef", false);
+   holdEnemyMove = true; Mark("enemydef", true); yield return EnemyTurn((Card.Inject, 2), (Card.Inject, 0)); Mark("enemydef", false);
    // 1라운드 발동: 힘겨루기(내 2 : 상대 1) → 이긴 탄을 따라가는 카메라 · 느린 착탄 → 결과 두 줄 → 상대 CH3 서버 파괴 → 2라운드 드로우
    // (EnemyTurn 안에서 ResolveRound 까지 간다 — 표시는 Resolve* 표식)
 
@@ -107,7 +114,9 @@ namespace Breach.UI {
    // 25 일시정지 메뉴
    var pause = c.pause; pause.ForcePointer = new Vector2(100, 1000);
    Mark("pause", true); pause.Open(); yield return Hold(1.6f); pause.ForcePointer = new Vector2(960, 587.5f); yield return null; pause.Click(); pause.ForcePointer = new Vector2(100, 1000); yield return Hold(2.4f);
-   pause.ForcePointer = new Vector2(1100, 775); yield return null; pause.Click(); pause.ForcePointer = new Vector2(100, 1000); yield return Hold(1.4f);
+   { float keepVol = BgmPlayer.Master; for (float t = 0; t <= 1; t += Time.unscaledDeltaTime / .9f) { pause.ForcePointer = new Vector2(1145 + 400 * Mathf.Lerp(keepVol, .6f, t * t * (3 - 2 * t)), 730); pause.DragSound(false); yield return null; } yield return Hold(.6f);
+     for (float t = 0; t <= 1; t += Time.unscaledDeltaTime / .7f) { pause.ForcePointer = new Vector2(1145 + 400 * Mathf.Lerp(.6f, keepVol, t * t * (3 - 2 * t)), 730); pause.DragSound(false); yield return null; } BgmPlayer.SetMaster(keepVol); yield return Hold(.4f); }
+   pause.ForcePointer = new Vector2(1100, 865); yield return null; pause.Click(); pause.ForcePointer = new Vector2(100, 1000); yield return Hold(1.4f);
    pause.ForcePointer = new Vector2(960, 502.5f); yield return null; pause.Click(); pause.ForcePointer = null; yield return Until(() => !pause.IsOpen, "pause close"); yield return Hold(.5f); Mark("pause", false);
    // 10 라우팅 변경: CH2-CH3 사이 2단에 가로선(나만 탐) → 내 CH3 공격이 CH2 로 꺾인다
    s = c.State; s.Hands[0].Clear(); s.Hands[0].AddRange(new[] { Card.Reroute, Card.ZeroDay, Card.Inject }); for (int ch = 0; ch < 3; ch++) s.Health[1, ch] = ch == 2 ? 0 : 1; Commit(); yield return Hold(.6f);
@@ -129,6 +138,17 @@ namespace Breach.UI {
    notes.Add("winner " + c.State.Winner + " round " + c.State.Round + " health me " + c.State.Health[0, 0] + c.State.Health[0, 1] + c.State.Health[0, 2] + " enemy " + c.State.Health[1, 0] + c.State.Health[1, 1] + c.State.Health[1, 2]);
   }
   bool holdAfterReveal, holdEnemyMove;
+  // 12-07 5분 판: 패배 장면(패배 BGM)만 따로 찍는다. 상대가 세 채널을 모두 공격하고 우리는 막지 않는다
+  IEnumerator DefeatScript() {
+   yield return Until(() => c.titleScreen.Ready, "title ready"); yield return Hold(.5f);
+   c.startButton.onClick.Invoke(); yield return Until(() => c.CanInput, "start"); yield return Hold(.5f);
+   Fixture(1); var s = c.State; s.Hands[1].AddRange(new[] { Card.Inject, Card.Inject, Card.Inject, Card.Buffer }); s.Hands[0].AddRange(new[] { Card.Buffer, Card.Reroute, Card.Buffer });
+   Commit(); yield return Hold(1f);
+   Mark("lose_atk", true); yield return EnemyTurn((Card.Inject, 0), (Card.Inject, 1), (Card.Inject, 2)); yield return Hold(1f); Mark("lose_atk", false);
+   Mark("lose_resolve", true); yield return EndMyAction(); Mark("lose_resolve", false);
+   yield return Until(() => c.result.activeSelf, "defeat result"); Mark("lose_result", true); yield return Hold(9f); Mark("lose_result", false);
+   notes.Add("winner " + c.State.Winner);
+  }
   // 안쪽 코루틴이 예외로 멈추면 바깥은 영영 기다린다 — 7분이 지나면 녹화를 닫고 끝낸다
   IEnumerator Watchdog() { yield return new WaitForSecondsRealtime(420); if (!recording) yield break; notes.Add("WATCHDOG at " + marks.LastOrDefault()); yield return StopRecording(); File.WriteAllText(Path.Combine(dir, "marks.txt"), string.Join("\n", marks)); File.WriteAllText(Path.Combine(dir, "result.txt"), "FAIL\n" + string.Join("\n", notes)); Application.Quit(1); }
 
@@ -194,7 +214,8 @@ namespace Breach.UI {
   }
   Vector2 Center(CardView v) { var r = (RectTransform)v.transform; return RectTransformUtility.WorldToScreenPoint(null, r.TransformPoint(r.rect.center)); }
   Vector2 Stage(float x, float y) { return RectTransformUtility.WorldToScreenPoint(null, c.stage.TransformPoint(new Vector3(x, -y, 0))); }
-  IEnumerator Hold(float seconds) { yield return new WaitForSecondsRealtime(seconds); }
+  float holdScale = 1f;
+  IEnumerator Hold(float seconds) { yield return new WaitForSecondsRealtime(seconds * holdScale); }
   IEnumerator Until(Func<bool> test, string name) { float until = Time.realtimeSinceStartup + 40; while (!test() && Time.realtimeSinceStartup < until) yield return null; if (!test()) { notes.Add("timeout " + name); throw new Exception("timeout " + name); } }
   void Mark(string name, bool start) { marks.Add(name + (start ? " start " : " end ") + (Time.unscaledTime - recStart).ToString("0.000")); }
 

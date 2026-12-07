@@ -12,8 +12,15 @@ namespace Breach.UI {
   static readonly float[] Volume = { .55f, .38f, .5f, .5f };
   BattleController c; readonly AudioClip[] clips = new AudioClip[4]; AudioSource[] src; int current = -1, active;
 
+  // 12-07 본인 *"소리 조절도 설정에 있어야 할거같은데"*, *"소리는 드래그로 상세조절이면좋겠다"*: 타이틀 환경 설정과 ESC 환경 설정에 소리 막대(0~100%, 끌어서 조절).
+  //  게임 소리는 BGM 뿐이라 AudioListener.volume(전체 소리)로 조절하고 PlayerPrefs "Volume" 에 남긴다. 100% = 지금까지의 소리.
+  public static float Master { get { return Mathf.Clamp01(PlayerPrefs.GetFloat("Volume", 1f)); } }
+  public static void SetMaster(float v, bool save = true) { v = Mathf.Clamp01(v); AudioListener.volume = v; PlayerPrefs.SetFloat("Volume", v); if (save) PlayerPrefs.Save(); }
+  public static string Percent(float v) { return Mathf.RoundToInt(Mathf.Clamp01(v) * 100) + "%"; }
+
   public void Initialize(BattleController controller) {
    c = controller;
+   AudioListener.volume = Master;
    for (int i = 0; i < Names.Length; i++) clips[i] = Resources.Load<AudioClip>("Audio/" + Names[i]);
    if (FindAnyObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
    src = new AudioSource[2];

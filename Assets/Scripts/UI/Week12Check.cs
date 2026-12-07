@@ -235,7 +235,7 @@ namespace Breach.UI {
     yield return Await(() => pause.Flow >= f, "esc flow " + f); if (failed) yield break;
     FxClock.Scale = 0; yield return null; moments.Add("esc-flow p=" + pause.Flow.ToString("0.000") + " clock=" + pause.Clock.ToString("0.000")); yield return Shot("w12-esc-flow-" + f.ToString("0.0")); FxClock.Scale = 1;
    }
-   pause.ForcePointer = new Vector2(1100, 775); yield return null; string over = pause.HoverName; pause.Click(); pause.ForcePointer = new Vector2(100, 1000);
+   pause.ForcePointer = new Vector2(1100, 865); yield return null; string over = pause.HoverName; pause.Click(); pause.ForcePointer = new Vector2(100, 1000);
    moments.Add("esc-back clicked clock=" + pause.Clock.ToString("0.000") + " on " + over);
    if (pause.SettingsShown) { Fail("돌아가기 did not go back (pointer over " + over + ")"); yield break; }
    yield return Await(() => pause.Flow <= .5f, "esc back .5"); if (failed) yield break;

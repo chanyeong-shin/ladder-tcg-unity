@@ -12,7 +12,7 @@ namespace Breach.UI {
  // 환경 설정 runs FLOW (.7 s): the column slides x 770 -> 400 over p 0-.6, the settings pane comes in from 60 px right over p .3-1,
  // its cyan top line grows to 640 px and the divider grows down. 돌아가기 / 환경 설정 again / Esc play it backwards.
  // Buttons use the result-screen bloom with bloomFix: every dark oval first, then each bloom with only its own label area (w+160 x h+14) cut.
- // Values: 창 모드 / 전체 화면 and the three resolutions do what the title settings do (Screen + PlayerPrefs); 연출 속도 sets
+ // Values: 창 모드 / 전체 화면 and the three resolutions do what the title settings do (Screen + PlayerPrefs); 소리 (12-07) = drag bar, BgmPlayer.SetMaster; 연출 속도 sets
  // BattleController.animationSpeed for this session (not saved). No control hints (user 11-26): the mockup's "ESC · 계속하기",
  // "값을 누르면 바로 적용됩니다" and "ESC · 돌아가기" lines are left out.
  public sealed class PauseMenu : MonoBehaviour {
@@ -58,10 +58,17 @@ namespace Breach.UI {
    Row(520, "해상도", Array.ConvertAll(widths, w => w + "×" + w * 9 / 16), k => CurrentWidth() == widths[k], k => SetWidth(widths[k]));
    float[] speeds = { .5f, 1, 2 };
    Row(610, "연출 속도", new[] { "×0.5", "×1", "×2" }, k => Mathf.Approximately(c.animationSpeed, speeds[k]), k => c.SetAnimationSpeed(speeds[k]));
-   var back = Button(true, 990, 745, 240, 60, "돌아가기 / BACK", 21, () => target = 0); back.vertical = false; back.scale = .9f; back.bloomDy = 24; back.oval = false;
+   // 12-07 소리 막대(BgmPlayer.SetMaster, 타이틀 환경 설정과 같은 값): 막대를 누르거나 끌면 바뀐다. 돌아가기와 세로 구분선을 한 줄(90) 내림
+   Txt(true, 990, 700, 150, 60, "소리", 20, Css.Rgb(150, 180, 190), TextAlignmentOptions.TopLeft);
+   soundValue = Txt(true, SoundX + SoundW + 22, 700, 90, 60, BgmPlayer.Percent(BgmPlayer.Master), 21, Label, TextAlignmentOptions.TopLeft);
+   var back = Button(true, 990, 835, 240, 60, "돌아가기 / BACK", 21, () => target = 0); back.vertical = false; back.scale = .9f; back.bloomDy = 24; back.oval = false;
    foreach (var b in btns) Dress(b);
   }
-  TMP_Text summary;
+  TMP_Text summary, soundValue; bool dragging;
+  const float SoundX = 1145, SoundW = 400, SoundY = 730;
+  bool OnSound(Vector2 q) { return PanE > .9f && q.x >= SoundX - 14 && q.x <= SoundX + SoundW + 14 && q.y >= SoundY - 26 && q.y <= SoundY + 26; }
+  // 끌기: 누른 곳이 소리 막대면 손을 뗄 때까지 가로 위치로 소리를 정한다. 녹화(DemoRecord)는 ForcePointer 를 옮기며 DragSound 를 부른다
+  public void DragSound(bool save) { var q = Pointer(); BgmPlayer.SetMaster((q.x - SoundX) / SoundW, save); }
   // text in a flex-centered box: Chrome centers the 1 em Do Hyeon content area, so the baseline is center + .3 em (ascent .8); TMP top = baseline - 1.16 em
   TMP_Text Txt(bool pan, float x, float y, float w, float h, string text, float size, Color col, TextAlignmentOptions align, float baseline = -1) {
    if (baseline < 0) baseline = y + h / 2 + .3f * size;
@@ -132,7 +139,13 @@ namespace Breach.UI {
    return null;
   }
 
-  void Update() { if (!root || !root.gameObject.activeSelf) return; Apply(UnityEngine.Time.unscaledDeltaTime * FxClock.Scale); }
+  void Update() {
+   if (!root || !root.gameObject.activeSelf) return;
+   if (open && ForcePointer == null) {
+    if (Input.GetMouseButtonDown(0) && OnSound(Pointer())) dragging = true;
+    if (dragging) { bool up = !Input.GetMouseButton(0); DragSound(up); if (up) dragging = false; }
+   } else dragging = false;
+   Apply(UnityEngine.Time.unscaledDeltaTime * FxClock.Scale); }
   void Apply(float dt) {
    now += dt; openT += dt;
    e = open ? Css.Smooth(openT / .42f) : 1 - Css.Smooth(openT / .2f);
@@ -147,7 +160,13 @@ namespace Breach.UI {
     if (it.pan) { var t = it.rt.GetComponent<TMP_Text>(); var col = t.color; col.a = pe; t.color = col; t.enabled = pe > 0; }
    }
    // pane lines: cyan top line grows from the left to 640 px, divider grows down (both fade in with the pane)
-   panLines.Begin(); if (pe > 0) { float dx = 60 * (1 - pe); panLines.FillRect(990 + dx, 330, 640 * pe, 2, Css.A(CY, pe)); panLines.FillRect(900, 330, 1, 470 * pe, Css.Rgb(56, 217, 255, .25f * pe)); } panLines.End();
+   panLines.Begin(); if (pe > 0) { float dx = 60 * (1 - pe); panLines.FillRect(990 + dx, 330, 640 * pe, 2, Css.A(CY, pe)); panLines.FillRect(900, 330, 1, 560 * pe, Css.Rgb(56, 217, 255, .25f * pe));
+    // 소리 막대: 어두운 줄 · 채운 만큼 청록 · 흰 손잡이(누르고 있거나 올리면 조금 커짐)
+    float v = BgmPlayer.Master, sx = SoundX + dx; bool hot = dragging || OnSound(Pointer()); float hw = hot ? 12 : 10, hh = hot ? 30 : 26;
+    panLines.FillRect(sx, SoundY - 1, SoundW, 2, Css.Rgb(150, 180, 190, .35f * pe)); panLines.FillRect(sx, SoundY - 2, SoundW * v, 4, Css.A(CY, pe));
+    panLines.FillRect(sx + SoundW * v - hw / 2, SoundY - hh / 2, hw, hh, new Color(1, 1, 1, pe));
+   } panLines.End();
+   if (soundValue) soundValue.text = BgmPlayer.Percent(BgmPlayer.Master);
    var hv = Hover(); float breathe = .5f + .5f * Mathf.Sin(now * 2.2f);
    foreach (var b in btns) {
     b.level = Css.Toward(b.level, b == hv ? 1 : 0, dt / .12f);
