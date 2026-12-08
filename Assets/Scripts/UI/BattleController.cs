@@ -447,10 +447,10 @@ namespace Breach.UI
             if (!CanInput || pendingFx > 0 || !State.Undo()) return;
             Replay.UndoLast();
             if (undoLogMarks.Count > 0) { int mark = Mathf.Clamp(undoLogMarks[undoLogMarks.Count - 1], 0, log.Count); undoLogMarks.RemoveAt(undoLogMarks.Count - 1); log.RemoveRange(mark, log.Count - mark); }
-            selected = -1; ClearPreview(); CapturePublic(); Render(); logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 16)));
+            selected = -1; ClearPreview(); CapturePublic(); Render(); logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 14)));
             statusLabel.text = "마지막 행동 1개를 되돌렸습니다." + (State.CanUndo ? " 더 되돌릴 수 있습니다." : "");
         }
-        void Note(string message) { log.Add(message); if (log.Count > 200) { log.RemoveAt(0); for (int i = 0; i < undoLogMarks.Count; i++) undoLogMarks[i] = Mathf.Max(0, undoLogMarks[i] - 1); } logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 16))); }
+        void Note(string message) { log.Add(message); if (log.Count > 200) { log.RemoveAt(0); for (int i = 0; i < undoLogMarks.Count; i++) undoLogMarks[i] = Mathf.Max(0, undoLogMarks[i] - 1); } logText.text = string.Join("\n", log.Skip(Math.Max(0, log.Count - 14))); }
         // Week12Check: show the result screen of a scripted battle (10_resultlog.js LOG) without playing it through the UI
         public IEnumerator ShowScriptedResult(Battle battle, Resolution last)
         {
